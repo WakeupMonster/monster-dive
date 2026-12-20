@@ -44,10 +44,11 @@ struct PillView: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
-                NotchShape(radius: expanded ? 20 : 11)
-                    .fill(Color(red: 0.03, green: 0.025, blue: 0.02))
+                Capsule()
+                    .fill(Color(red: 0.03, green: 0.025, blue: 0.02).opacity(0.94))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
                 if expanded {
-                    Scanlines().clipShape(NotchShape(radius: 20)).opacity(0.9)
+                    Scanlines().clipShape(Capsule()).opacity(0.9)
                     full.transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
                 } else {
                     HStack(spacing: 7) {
@@ -58,8 +59,8 @@ struct PillView: View {
                     .transition(.opacity)
                 }
             }
-            .frame(width: expanded ? 400 : 92, height: expanded ? 62 : 26)
-            .contentShape(NotchShape(radius: expanded ? 20 : 11))
+            .frame(width: expanded ? 400 : 84, height: expanded ? 58 : 28)
+            .contentShape(Capsule())
             .onTapGesture { c.toggle() }
             .help(expanded ? "" : "Dive · hold ⌥Space to talk, tap for hands-free")
             Spacer(minLength: 0)

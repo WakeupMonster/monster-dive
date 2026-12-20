@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dive design plan</title>
-<meta name="claude:search" content="A design plan for a Mac voice assistant called Dive that clicks and types for you. It shows a live mock-up of the floating status pill in each state, the new cursor with its dive arc and click ripple, twelve realistic animated app icon options with a small-size test, a retro CRT brand system with a pixel cursor, and the cost per task measured from real runs. Dark ink and orange on white, like a product spec sheet.">
+<meta name="claude:search" content="A design plan for a Mac voice assistant called Dive that clicks and types for you. It shows a live mock-up of the floating status pill in each state, the new cursor with its dive arc and click ripple, twelve realistic animated app icon options with a small-size test, a retro CRT brand system with a pixel cursor, two animated on-screen indicator options (a flying orb and a small CRT character), and the cost per task measured from real runs. Dark ink and orange on white, like a product spec sheet.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&family=Pixelify+Sans:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -133,6 +133,23 @@ table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;p
 .word{font:400 56px/1 "Pixelify Sans","VT323",ui-monospace,monospace;color:#ff6224;text-shadow:0 0 12px rgba(255,98,36,.6);letter-spacing:.06em;margin:10px 0}
 .blink{animation:bl 1s steps(1) infinite}@keyframes bl{50%{opacity:0}}
 @media(prefers-reduced-motion:reduce){.pbars i,.blink{animation:none}}
+
+.dirs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:22px;margin-top:16px}
+.dir{background:var(--panel);border-radius:18px;padding:16px}
+.desk{position:relative;height:250px;border-radius:14px;overflow:hidden;background:linear-gradient(160deg,#dfe6ee,#f3ede6)}
+.desk .tbar{height:22px;background:rgba(255,255,255,.75)}
+.desk .btn{position:absolute;right:12%;bottom:18%;background:#cc0000;color:#fff;font:600 14px Inter;padding:8px 14px;border-radius:999px}
+.orb{position:absolute;left:50%;top:34px;width:38px;height:38px;margin-left:-19px;border-radius:50%;
+ background:radial-gradient(circle at 34% 30%,#ffd9c4 0 8%,#ff8a4c 30%,#ff6224 55%,#a8340a 100%);box-shadow:inset -3px -5px 10px rgba(80,20,0,.45),inset 3px 4px 8px rgba(255,255,255,.35);display:grid;place-items:center}
+.orb.pulse{animation:op 1s ease-in-out infinite}.orb.spin{animation:os 1.2s linear infinite}
+@keyframes op{50%{transform:scale(1.12)}}@keyframes os{to{filter:hue-rotate(20deg) brightness(1.15)}}
+.olabel{position:absolute;top:40px;left:calc(50% + 26px);background:rgba(20,15,12,.88);color:#fff;font:600 12.5px Inter;padding:4px 10px;border-radius:999px;white-space:nowrap}
+.bit{position:absolute;left:50%;top:30px;margin-left:-24px;width:48px}
+.bit svg{display:block;overflow:visible}
+.bub{position:absolute;top:36px;left:calc(50% + 30px);background:#fff;color:#16110e;font:600 12.5px Inter;padding:5px 10px;border-radius:12px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.12)}
+.hop{animation:hop .5s ease-out}@keyframes hop{40%{transform:translateY(-8px)}}
+.rp{position:absolute;width:12px;height:12px;border:3px solid #ff6224;transform:translate(-50%,-50%);pointer-events:none}
+.flyer{position:absolute;pointer-events:none}
 @media(prefers-reduced-motion:reduce){.wave i,.ring{animation:none}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -146,7 +163,7 @@ table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;p
  <div><b>Approve the pill and cursor</b>Try every state in the mock-up below.</div>
  <div><b>Name on screen</b>"Dive", with Monster Dive kept as the full app name?</div>
 </div>
-<nav class="scroll" style="margin-top:22px"><a href="#look">The new look</a><a href="#logo">Icon options</a><a href="#b3">B3 system</a><a href="#changes">What changes</a><a href="#cost">Cost per task</a><a href="#control">Talking and stopping</a><a href="#refs">Research</a></nav>
+<nav class="scroll" style="margin-top:22px"><a href="#look">The new look</a><a href="#logo">Icon options</a><a href="#b3">B3 system</a><a href="#indicator">Indicator</a><a href="#changes">What changes</a><a href="#cost">Cost per task</a><a href="#control">Talking and stopping</a><a href="#refs">Research</a></nav>
 
 <div class="stage" id="look" aria-label="Mock-up of the Dive pill and cursor over a browser window">
  <div class="menubar"><b></b><b>Chrome</b><span>File</span><span>Edit</span><span>View</span><div class="mk"><span id="mbicon"></span><span>Sun 20 Dec 10:40</span></div></div>
@@ -196,6 +213,26 @@ table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;p
 </div>
 <p><b>Why it works:</b> no other AI app looks like this. ChatGPT, Claude and Gemini are all smooth and glossy. A retro computer says "it uses your computer for you" at a glance, and it fits Wakeup Monster's playful side without a mascot.</p>
 <p><b>What I'd change in the render:</b> make the screen bezel thinner so the cursor is bigger and reads at Dock size, use cleaner cream plastic with less wear, and draw the cursor on the screen in the exact same pixel shape as the menu bar and on-screen cursor, so all three match.</p>
+</div></section>
+
+<section class="band" id="indicator"><div class="wrap">
+<h2>The on-screen indicator: an orb that flies, or a little character</h2>
+<p>The notch didn't work, so here are two directions for what floats at the top centre of the screen. Skydive uses a floating blue orb with a label that changes from "Listening" to "Working". Meta's Muse uses Jolly, a fuzzy mascot that acts out what the agent is doing. Press the states under each to see them move.</p>
+<div class="dirs">
+ <div class="dir">
+  <h3>A · Dive Orb</h3>
+  <div class="desk" id="deskA"><div class="tbar"></div><div class="btn" id="tgtA">Subscribe</div></div>
+  <div class="states" id="stA"></div>
+  <p>A small orange glass orb with the pixel arrow inside and a label beside it. <b>Better than Skydive:</b> when Dive clicks, the orb itself leaves its spot, flies to the button, ripples, and flies back. You always see where it's acting.</p>
+ </div>
+ <div class="dir">
+  <h3>B · Bit, the CRT character</h3>
+  <div class="desk" id="deskB"><div class="tbar"></div><div class="btn" id="tgtB">Subscribe</div></div>
+  <div class="states" id="stB"></div>
+  <p>The B3 TV as a tiny character with a pixel face. It blinks while idle, shows sound bars while listening, scans while thinking, and sends its pixel cursor out of the screen to click. When done it smiles and says it in a small bubble. Friendly like Jolly, but ours: a retro computer that uses your computer.</p>
+ </div>
+</div>
+<p><b>My pick: B, Bit.</b> It carries the B3 icon into motion, so the brand is one idea everywhere, and it explains what it's doing without you reading text. It stays small (about 44 px) and floats below the menu bar, never attached to the notch.</p>
 </div></section>
 
 <section class="band" id="changes"><div class="wrap">
@@ -343,6 +380,44 @@ if(st){
    if(i<n)setTimeout(step,38);else{for(const d of[0,120,240]){setTimeout(()=>{const b=document.createElement('div');b.className='burst';b.style.left=x1+'px';b.style.top=y1+'px';st.appendChild(b);b.animate([{width:'10px',height:'10px',opacity:1},{width:'70px',height:'70px',opacity:0}],{duration:520,easing:'steps(6)'})},d)}}};
   setTimeout(step,300)};
  if(!matchMedia('(prefers-reduced-motion: reduce)').matches){run();setInterval(run,2600)}else{cur.style.left='60%';cur.style.top='55%'}
+}
+
+
+{
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const arrow=(sz,f='#ff6224',o='#16110e')=>pxArrow(sz,f,o);
+function ripple(desk,x,y){[0,120,240].forEach(d=>setTimeout(()=>{const r=document.createElement('div');r.className='rp';r.style.left=x+'px';r.style.top=y+'px';desk.appendChild(r);r.animate([{width:'10px',height:'10px',opacity:1},{width:'64px',height:'64px',opacity:0}],{duration:500,easing:'steps(6)'}).onfinish=()=>r.remove()},d))}
+function flyTo(desk,el,tx,ty,back){const sx=el.offsetLeft,sy=el.offsetTop;el.style.transition='none';const steps=9;let i=0;
+ const go=()=>{i++;const k=i/steps,e=1-(1-k)**3;el.style.left=(sx+(tx-sx)*e)+'px';el.style.top=(sy+(ty-sy)*e-Math.sin(k*Math.PI)*40)+'px';if(i<steps)setTimeout(go,30);else{ripple(desk,tx+4,ty+4);if(back)setTimeout(()=>{el.style.transition='left .45s ease, top .45s ease';el.style.left=sx+'px';el.style.top=sy+'px'},700)}};go()}
+// ---- A: orb
+const dA=document.getElementById('deskA');
+const orb=document.createElement('div');orb.className='orb';orb.innerHTML=arrow(16,'#fff','#7a2706');dA.appendChild(orb);
+const lab=document.createElement('div');lab.className='olabel';dA.appendChild(lab);
+const A={Idle:()=>{orb.className='orb';lab.textContent='Dive';},Listening:()=>{orb.className='orb pulse';lab.textContent='Listening…'},Thinking:()=>{orb.className='orb spin';lab.textContent='Thinking…'},
+ Working:()=>{orb.className='orb';lab.textContent='Clicking Subscribe';const t=document.getElementById('tgtA');orb.style.marginLeft='0';const ox=orb.offsetLeft;flyTo(dA,orb,t.offsetLeft+t.offsetWidth/2-6,t.offsetTop+t.offsetHeight/2-6,true);setTimeout(()=>{orb.style.marginLeft='-19px';orb.style.left='50%'},1300)},
+ Done:()=>{orb.className='orb';lab.textContent='Done, Sir.'}};
+// ---- B: Bit
+const dB=document.getElementById('deskB');
+const bit=document.createElement('div');bit.className='bit';dB.appendChild(bit);
+const bub=document.createElement('div');bub.className='bub';dB.appendChild(bub);
+function face(kind,t){ // screen 12x9 pixel grid inside TV
+ const P=(x,y,c='#ff6224')=>`<rect x="${9+x*2.5}" y="${10+y*2.5}" width="2.6" height="2.6" fill="${c}"/>`;let f='';
+ if(kind==='idle'||kind==='blink'){if(kind==='blink'){f+=P(3,3)+P(4,3)+P(8,3)+P(9,3)}else{f+=P(3,2)+P(3,3)+P(4,2)+P(4,3)+P(8,2)+P(8,3)+P(9,2)+P(9,3)}f+=P(5,6)+P(6,6)+P(7,6)}
+ if(kind==='listen'){[1,3,2,4,2,3,1].forEach((h,i)=>{for(let y=0;y<h+(t%2&&i%2?1:0);y++)f+=P(3+i,6-y)})}
+ if(kind==='think'){const e=(t%3);f+=P(2+e,3)+P(3+e,3)+P(7+e,3)+P(8+e,3);f+=P(5,6)+P(6,6)}
+ if(kind==='work'){f+=P(3,3)+P(4,3)+P(8,3)+P(9,3)+P(5,6)+P(6,6)+P(7,6)}
+ if(kind==='done'){f+=P(3,3)+P(4,2)+P(5,3)+P(7,3)+P(8,2)+P(9,3)+P(4,5)+P(5,6)+P(6,6)+P(7,6)+P(8,5)}
+ return `<svg width="48" height="52" viewBox="0 0 48 52" style="shape-rendering:crispEdges"><rect x="16" y="0" width="2" height="6" fill="#16110e" transform="rotate(-20 17 6)"/><rect x="2" y="5" width="44" height="38" rx="9" fill="#f1e6d2" stroke="#16110e" stroke-width="2"/><rect x="7" y="9" width="34" height="27" rx="5" fill="#141010"/>${f}<rect x="10" y="38" width="10" height="2" fill="#bfae94"/><rect x="34" y="38" width="3" height="3" fill="#7ed957"/><rect x="11" y="43" width="5" height="6" rx="2" fill="#16110e"/><rect x="32" y="43" width="5" height="6" rx="2" fill="#16110e"/></svg>`}
+let tick=0,mode='idle',timer;
+function loop(){tick++;let k=mode;if(mode==='idle'&&tick%8===0)k='blink';bit.innerHTML=face(k,tick)}
+timer=setInterval(loop,reduce?100000:260);
+const B={Idle:()=>{mode='idle';bub.style.display='none'},Listening:()=>{mode='listen';bub.style.display='block';bub.textContent='Listening…'},Thinking:()=>{mode='think';bub.style.display='block';bub.textContent='Hmm…'},
+ Working:()=>{mode='work';bub.style.display='block';bub.textContent='Clicking Subscribe';const c=document.createElement('div');c.className='flyer';c.innerHTML=arrow(24);c.style.left=(bit.offsetLeft+18)+'px';c.style.top=(bit.offsetTop+18)+'px';dB.appendChild(c);const t=document.getElementById('tgtB');flyTo(dB,c,t.offsetLeft+t.offsetWidth/2,t.offsetTop+t.offsetHeight/2,false);setTimeout(()=>c.remove(),1400)},
+ Done:()=>{mode='done';bub.style.display='block';bub.textContent='Ho gaya, Sir!';bit.classList.remove('hop');void bit.offsetWidth;bit.classList.add('hop')}};
+loop();
+function wire(id,map){const box=document.getElementById(id);box.innerHTML=Object.keys(map).map(k=>`<button data-k="${k}">${k}</button>`).join('');box.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{box.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));map[b.dataset.k]()}))}
+wire('stA',A);wire('stB',B);A.Idle();B.Idle();
+if(!reduce){const seq=['Listening','Thinking','Working','Done','Idle'];let j=0;setInterval(()=>{const k=seq[j%seq.length];j++;[['stA',A],['stB',B]].forEach(([id,m])=>{const b=document.querySelector(`#${id} [data-k="${k}"]`);b&&b.click()})},2200)}
 }
 
 const bars=[['Calculator, this morning',37069,0],['Calculator, now',7259,1],['YouTube + first video, this morning',75000,0],['YouTube + first video, now',21000,1]];

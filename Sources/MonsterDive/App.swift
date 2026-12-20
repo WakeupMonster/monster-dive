@@ -57,7 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.hasShadow = false
         // Above the menu bar, so the notch can sit flush on the top edge.
         // Transparent parts of the panel let clicks through to the menu bar.
-        panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 2)
+        panel.level = .statusBar
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         placePanel()
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
@@ -66,11 +66,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.orderFrontRegardless()
     }
 
-    /// Top centre of the main display, touching the very top edge.
+    /// Top centre of the main display, floating just below the menu bar.
     func placePanel() {
         guard let screen = NSScreen.screens.first else { return }
-        let f = screen.frame
-        panel.setFrameOrigin(NSPoint(x: f.midX - panel.frame.width / 2, y: f.maxY - panel.frame.height))
+        let f = screen.visibleFrame
+        panel.setFrameOrigin(NSPoint(x: f.midX - panel.frame.width / 2, y: f.maxY - panel.frame.height - 4))
     }
 
     /// Menu bar apps get no Edit menu, so ⌘V, ⌘C, ⌘X and ⌘A did nothing in
