@@ -91,6 +91,33 @@ enum AX {
         return nil
     }
 
+    /// Is this element really drawn where its frame says? Hidden parts of a
+    /// page (a closed suggestions list) keep frames that sit on top of real
+    /// cards. The element at its centre must be it, inside it, or around it.
+    static func isShown(_ item: Item) -> Bool {
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return true }
+        let app = AXUIElementCreateApplication(pid)
+        var hit: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(app, Float(item.center.x), Float(item.center.y), &hit) == .success, let h = hit else { return true }
+        func chain(_ start: AXUIElement, _ n: Int) -> [AXUIElement] {
+            var out = [start], e = start
+            for _ in 0..<n {
+                guard let p = attr(e, kAXParentAttribute) else { break }
+                e = p as! AXUIElement
+                out.append(e)
+            }
+            return out
+        }
+        // The thing drawn there and the item share a close parent (the same
+        // card) when the item is really visible; a hidden list elsewhere in
+        // the page only meets it far up, at the page itself.
+        let near = chain(h, 5)
+        let mine = chain(item.element, 5)
+        let ok = near.contains { a in mine.contains { CFEqual(a, $0) } }
+        if !ok { Trace.log("not_shown", ["label": String(item.label.prefix(40)), "hit": string(h, kAXRoleAttribute)]) }
+        return ok
+    }
+
     /// The page actually drawn on screen. Chrome keeps the pages of
     /// background tabs in its tree too, and the first one found was often
     /// another tab (it read Google Flights while Flipkart was showing).
@@ -208,6 +235,14 @@ enum AX {
     static let browsers: Set<String> = ["com.google.Chrome", "com.apple.Safari", "company.thebrowser.Browser",
                                         "com.brave.Browser", "com.microsoft.edgemac", "org.mozilla.firefox",
                                         "com.google.Chrome.canary", "com.vivaldi.Vivaldi", "com.operasoftware.Opera"]
+    /// Title of the front window (a browser shows the page title there).
+    static var frontWindowTitle: String {
+        guard let pid = frontApp()?.processIdentifier else { return "" }
+        let app = AXUIElementCreateApplication(pid)
+        guard let w = attr(app, kAXFocusedWindowAttribute) else { return "" }
+        return string(w as! AXUIElement, kAXTitleAttribute)
+    }
+
     static var frontIsBrowser: Bool { browsers.contains(frontApp()?.bundleIdentifier ?? "") }
 
     /// The text the model reads in `look`: one line per element, numbered.

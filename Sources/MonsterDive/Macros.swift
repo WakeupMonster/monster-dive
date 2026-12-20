@@ -8,13 +8,44 @@ enum Macros {
 
     /// Opens `url` in the front browser's current tab (no pile of new tabs),
     /// or in a new tab when no browser is in front.
+    /// Types an address in the browser's address bar and goes. Chrome
+    /// completes a typed address with one it visited before (once it added
+    /// an old message to a Gmail link): Forward Delete drops that guess.
+    static func typeAddress(_ url: String) {
+        Input.type(url)
+        usleep(120_000)
+        _ = Input.press("forwarddelete")
+        usleep(30_000)
+        _ = Input.press("return")
+    }
+
+    /// Searches with the site's own search box, the way a person does once
+    /// the site is open. Returns false when the page has no search box.
+    static func searchOnPage(_ query: String) async -> Bool {
+        let items = await MainActorHop.run { AX.items(limit: 300, budget: 0.8) }
+        let top = Screen.bounds.height * 0.3
+        let fields = items.filter { $0.inPage && $0.isField && $0.frame.minY < top && $0.frame.width > 120 }
+        guard let box = fields.first(where: { AX.norm($0.label).contains("search") }) ?? fields.first else { return false }
+        await MainActorHop.run { Input.click(box.center) }
+        usleep(150_000)
+        _ = Input.press("cmd+a"); usleep(40_000)
+        Input.type(query); usleep(80_000)
+        _ = Input.press("return")
+        Tools.lastNavigation = Date()
+        Trace.log("site_search", ["query": query, "box": box.label])
+        return true
+    }
+
+    /// The browser's address bar shows this site (by its name in the window title).
+    static func onSite(_ word: String) -> Bool {
+        AX.frontIsBrowser && AX.frontWindowTitle.lowercased().contains(word)
+    }
+
     static func go(_ url: String) async {
         if AX.frontIsBrowser {
             _ = Input.press("cmd+l")
             usleep(60_000)
-            Input.type(url)
-            usleep(30_000)
-            _ = Input.press("return")
+            typeAddress(url)
         } else {
             _ = await Apps.openURL(url, browser: "Google Chrome")
         }
@@ -161,6 +192,15 @@ enum Macros {
         "zepto": "https://www.zeptonow.com/search?query=%@",
     ]
 
+    static func siteWord(_ store: String) -> String {
+        let s = store.lowercased()
+        if s.contains("flipkart") || s.contains("minutes") { return "flipkart" }
+        if s.contains("amazon") { return "amazon" }
+        if s.contains("blinkit") { return "blinkit" }
+        if s.contains("zepto") { return "zepto" }
+        return s
+    }
+
     static func isAdd(_ it: AX.Item) -> Bool {
         let l = AX.norm(it.label)
         return l == "add" || l == "add to cart" || l == "add to basket" || l == "add item"
@@ -183,10 +223,23 @@ enum Macros {
     static func addToCart(store: String, items: [(String, Int)]) async -> String {
         let template = stores[store.lowercased()] ?? stores["flipkart minutes"]!
         var report: [String] = []
+        var usedSearch = false, badgeSeen = false
         for (query, asked) in items {
             let qty = min(max(1, asked), 5)   // never more than 5 packs of one thing
             let q = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
-            await go(template.replacingOccurrences(of: "%@", with: q))
+            let site = siteWord(store)
+            // Open the shop by its address once; after that use its own search box.
+            var searched = false
+            if onSite(site) && (usedSearch || !store.lowercased().contains("minutes") || AX.frontWindowTitle.lowercased().contains("minutes")) {
+                searched = await searchOnPage(query)
+            }
+            if searched {
+                usedSearch = true
+                try? await Task.sleep(nanoseconds: 900_000_000)   // the suggestions close, results load
+            } else {
+                await go(template.replacingOccurrences(of: "%@", with: q))
+                usedSearch = true
+            }
             let want = words(query)
             // wait for this search's own results, not the previous page's
             let page = await settle(timeout: 6) { it in
@@ -197,11 +250,12 @@ enum Macros {
             // already in the cart to "− 1 +" a moment later. Acting before
             // that once clicked "−" and removed an item. So wait for the cart
             // badge, then for the page to stop changing.
-            _ = await settle(timeout: 3) { cartCount([$0]) != nil }
-            try? await Task.sleep(nanoseconds: 900_000_000)
+            if !badgeSeen { _ = await settle(timeout: 3) { cartCount([$0]) != nil }; badgeSeen = true }
+            try? await Task.sleep(nanoseconds: 600_000_000)
             let products = page.filter { $0.inPage && $0.role == "AXLink" }
                 .map { ($0, want.filter(Set(words($0.label)).contains).count) }
                 .filter { $0.1 > 0 }
+                .filter { AX.isShown($0.0) }   // not the hidden suggestion list
             let adds = page.filter { $0.inPage && isAdd($0) }
             guard !adds.isEmpty else { report.append("\(query): not found (no Add buttons)"); continue }
             // best product: most matching words, then the first on the page
@@ -306,7 +360,7 @@ enum Macros {
             }
             // let the shop save the change before leaving the page (leaving at
             // once lost a "+" press: the card said 2, the cart kept 1)
-            if !steps.isEmpty || qty > 1 { try? await Task.sleep(nanoseconds: 1_600_000_000) }
+            if !steps.isEmpty || qty > 1 { try? await Task.sleep(nanoseconds: 1_000_000_000) }
             let what = "\"\(name.prefix(50))\"" + (chosen.isEmpty ? "" : " [\(chosen.prefix(24))]")
             if let q = qtyOnCard {
                 report.append("\(query): ✓ SEEN ON SCREEN: \(what) shows quantity \(q) in the cart" + (q < qty ? " (asked \(qty): \(steps.last ?? "could not add more"))" : ""))
@@ -365,39 +419,49 @@ enum Macros {
     // MARK: - gmail_draft
 
     static func gmailDraft(to: String, subject: String, body: String) async -> String {
-        func enc(_ s: String) -> String {
-            s.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~"))) ?? s
-        }
         // {clipboard} is whatever copy_links just copied (the links).
         let clip = await MainActorHop.run { NSPasteboard.general.string(forType: .string) ?? "" }
         let body = body.replacingOccurrences(of: "{clipboard}", with: clip)
             .replacingOccurrences(of: "%0A", with: "\n").replacingOccurrences(of: "%0a", with: "\n")
-        let url = "https://mail.google.com/mail/?view=cm&fs=1&to=\(enc(to))&su=\(enc(subject))&body=\(enc(body))"
-        // a new tab in the window that is in front, where Dive is looking
-        // (opening the link the usual way put it in another Chrome window)
-        if AX.frontIsBrowser {
-            _ = Input.press("cmd+t"); usleep(350_000)
-            Input.type(url); usleep(40_000); _ = Input.press("return")
-        } else {
-            _ = await Apps.openURL(url, browser: "Google Chrome")
+        func label(_ it: AX.Item) -> String { AX.norm(it.label) }
+        // Like a person: open Gmail (unless it is already open), press Compose.
+        if !onSite("gmail") {
+            if AX.frontIsBrowser { _ = Input.press("cmd+t"); usleep(300_000); typeAddress("https://mail.google.com/mail/u/0/#inbox") }
+            else { _ = await Apps.openURL("https://mail.google.com/mail/u/0/#inbox", browser: "Google Chrome") }
+            Tools.lastNavigation = Date()
         }
-        Tools.lastNavigation = Date()
-        let page = await settle(timeout: 8) { AX.norm($0.label) == "send" || AX.norm($0.label).hasPrefix("send ") }
-        // Gmail does not save a draft opened from a link until something is
-        // typed in it: put the cursor in the message, type a space and take
-        // it away, then wait for Gmail's own "Draft saved".
-        guard let bodyField = page.first(where: { $0.inPage && ($0.role == "AXTextArea" || AX.norm($0.label).contains("message body")) }) else {
-            return "✗ NOT CONFIRMED: Gmail compose opened but its message box was not found, so the draft may not be saved (not sent)"
+        let inbox = await settle(timeout: 8) { $0.inPage && label($0) == "compose" }
+        guard let compose = inbox.first(where: { $0.inPage && label($0) == "compose" }) else {
+            return "✗ NOT DONE: Gmail did not show its Compose button (not signed in, or still loading). Nothing was written or sent."
         }
-        await MainActorHop.run { AX.show(bodyField.center, "message"); Input.click(CGPoint(x: bodyField.frame.minX + 30, y: bodyField.frame.maxY - 12)) }
-        try? await Task.sleep(nanoseconds: 300_000_000)
-        _ = Input.press("cmd+down")   // end of the message: nothing gets typed in the middle
-        Input.type(" "); usleep(150_000); _ = Input.press("delete")
-        let saved = await settle(timeout: 8) { let l = AX.norm($0.label); return l == "draft saved" || l == "saved" || l.hasPrefix("draft saved") }
-        if saved.contains(where: { let l = AX.norm($0.label); return l == "draft saved" || l == "saved" || l.hasPrefix("draft saved") }) {
-            return "✓ SEEN ON SCREEN: Gmail shows \"Draft saved\" for the mail to \(to), subject \"\(subject)\" (not sent)"
+        await MainActorHop.run { AX.show(compose.center, "Compose"); Input.click(compose.center) }
+        // The new message window: To has the cursor.
+        let form = await settle(timeout: 5) { $0.inPage && label($0) == "subject" }
+        guard let subj = form.first(where: { $0.inPage && label($0) == "subject" }) else {
+            return "✗ NOT DONE: pressed Compose but the new message window did not open. Nothing was sent."
         }
-        return "✗ NOT CONFIRMED: the draft to \(to) is open in Gmail but Gmail did not show \"Draft saved\" (not sent)"
+        let toBox = form.filter { $0.inPage && $0.isField && (label($0).hasPrefix("to") || label($0).contains("recipient")) }
+            .min { abs($0.frame.minY - subj.frame.minY) < abs($1.frame.minY - subj.frame.minY) }
+        if let t = toBox { await MainActorHop.run { Input.click(t.center) }; usleep(150_000) }
+        // A comma turns the address into a chip as typed, without picking a suggestion.
+        Input.type(to + ","); usleep(250_000)
+        await MainActorHop.run { Input.click(subj.center) }; usleep(150_000)
+        Input.type(subject); usleep(100_000)
+        guard let msg = form.first(where: { $0.inPage && ($0.role == "AXTextArea" || label($0).contains("message body")) }) else {
+            return "✗ NOT DONE: the new message has no message box I can find. To and subject are filled; nothing was sent."
+        }
+        await MainActorHop.run { Input.click(CGPoint(x: msg.frame.minX + 20, y: msg.frame.minY + 14)) }
+        usleep(200_000)
+        for (n, line) in body.components(separatedBy: "\n").enumerated() {
+            if n > 0 { _ = Input.press("return"); usleep(50_000) }   // plain Return: a new line, never Send
+            if !line.isEmpty { Input.type(line); usleep(50_000) }
+        }
+        // Gmail's own word that it kept it.
+        let saved = await settle(timeout: 7) { let l = label($0); return l == "draft saved" || l == "saved" || l.hasPrefix("draft saved") }
+        if saved.contains(where: { let l = label($0); return l == "draft saved" || l == "saved" || l.hasPrefix("draft saved") }) {
+            return "✓ SEEN ON SCREEN: Gmail shows \"Draft saved\" for the mail to \(to), subject \"\(subject)\" (not sent; the message window is left open)"
+        }
+        return "✗ NOT CONFIRMED: the mail to \(to) is written in Gmail but \"Draft saved\" did not show yet (not sent)"
     }
 
     // MARK: - read_page
@@ -425,6 +489,17 @@ enum Macros {
         let lines = items.filter { $0.inPage && !$0.label.isEmpty }.map(\.label)
         var out: [String] = []
         for l in lines where out.last != l { out.append(l) }
-        return out.prefix(220).joined(separator: " | ")
+        // Flights: only the lines about flights (times, prices, airlines,
+        // stops). A shorter result is read faster by the model.
+        if (url ?? "").contains("travel/flights") || out.contains(where: { $0.lowercased().contains("departing flights") }) {
+            let keep = out.filter { l in
+                let x = l.lowercased()
+                return x.contains("₹") || x.contains(" am") || x.contains(" pm") || x.contains("stop") || x.contains("hr ")
+                    || x.contains("indigo") || x.contains("air india") || x.contains("akasa") || x.contains("spicejet")
+                    || x.contains("cheapest") || x.contains("best") || x.contains("departing")
+            }
+            return keep.prefix(70).joined(separator: " | ")
+        }
+        return out.prefix(160).joined(separator: " | ")
     }
 }

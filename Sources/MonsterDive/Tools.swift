@@ -42,7 +42,7 @@ enum Tools {
          "description": "Fast power move: opens a page, waits for it, and copies the top N link addresses containing a filter to the clipboard. E.g. latest 3 reels: url https://www.instagram.com/<handle>/reels/, contains /reel/, count 3.",
          "parametersJsonSchema": obj(["url": str, "contains": str, "count": ["type": "integer"]], required: ["url"])],
         ["name": "gmail_draft",
-         "description": "Fast power move: opens a filled Gmail draft (to, subject, body) in a new tab. It is saved as a draft and never sent. Write {clipboard} in the body to insert what copy_links just copied (use it when both run in the same turn).",
+         "description": "Fast power move: opens Gmail, presses Compose and types to, subject and body like a person; Gmail saves it as a draft. Never sent. Write {clipboard} in the body to insert what copy_links just copied (use it when both run in the same turn).",
          "parametersJsonSchema": obj(["to": str, "subject": str, "body": str], required: ["to", "body"])],
         ["name": "read_page",
          "description": "Fast power move: opens a URL (optional) and returns the page's visible text in reading order, to read prices, times or results without a screenshot. For flights use https://www.google.com/travel/flights?q=one%20way%20flights%20from%20Indore%20to%20Delhi%20tomorrow",
