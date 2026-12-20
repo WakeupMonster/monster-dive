@@ -48,7 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func makePanel() {
         let host = NSHostingView(rootView: PillView(c: controller))
-        let size = NSSize(width: 440, height: 90)
+        let size = NSSize(width: 600, height: 90)
         panel = PillPanel(contentRect: NSRect(origin: .zero, size: size),
                           styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.contentView = host
@@ -71,6 +71,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let screen = NSScreen.screens.first else { return }
         let f = screen.visibleFrame
         panel.setFrameOrigin(NSPoint(x: f.midX - panel.frame.width / 2, y: f.maxY - panel.frame.height - 4))
+        // Bit's screen, in global top-left points: the pixel cursor starts here.
+        let top = NSScreen.screens.first?.frame.maxY ?? f.maxY
+        CursorOverlay.shared.home = CGPoint(x: panel.frame.midX + 2, y: top - (panel.frame.maxY - 26))
     }
 
     /// Menu bar apps get no Edit menu, so ⌘V, ⌘C, ⌘X and ⌘A did nothing in

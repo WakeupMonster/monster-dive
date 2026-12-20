@@ -17,12 +17,14 @@ enum DevShots {
             ("speaking", { $0.phase = .speaking; $0.said = "Ho gaya, search kar diya."; $0.heard = "YouTube pe rajat dot ships search karo" }),
             ("handsfree", { $0.phase = .listening; $0.mode = .handsFree; $0.micOpen = true; $0.level = 0.1 }),
             ("error", { $0.phase = .error; $0.problem = "Gemini refused the key. Check it in Settings." }),
+            ("done", { $0.phase = .listening; $0.justDone = true; $0.said = "Ho gaya Sir, YouTube pe search kar diya." }),
+            ("thinking", { $0.phase = .working; $0.action = "Thinking…"; $0.heard = "pehla video kholo" }),
         ]
         for (name, set) in cases {
             let c = Controller()
             set(c)
             let host = NSHostingView(rootView: PillView(c: c).background(Color(red: 0.93, green: 0.92, blue: 0.9)))
-            host.frame = NSRect(x: 0, y: 0, width: 440, height: 90)
+            host.frame = NSRect(x: 0, y: 0, width: 600, height: 90)
             let w = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
             w.contentView = host
             host.layoutSubtreeIfNeeded()

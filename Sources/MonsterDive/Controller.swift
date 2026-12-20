@@ -12,6 +12,9 @@ final class Controller: ObservableObject {
     @Published var action = ""
     @Published var level: Float = 0
     @Published var problem: String?
+    /// Just finished a request: Bit smiles and says the answer for 3 s.
+    @Published var justDone = false
+    private var doneWork: DispatchWorkItem?
 
     enum Mode: String { case pushToTalk, handsFree }
 
@@ -108,9 +111,10 @@ final class Controller: ObservableObject {
             if self.phase != .working { self.phase = .speaking }
         }
         l.onInterrupted = { [weak self] in self?.audio.interrupt() }
-        l.onHeard = { [weak self] t in self?.heard = t; self?.said = ""; self?.bumpIdle() }
+        l.onHeard = { [weak self] t in self?.heard = t; self?.said = ""; self?.justDone = false; self?.bumpIdle() }
         l.onSaid = { [weak self] t in self?.said += t }
         l.onTool = { [weak self] name, args in
+            self?.justDone = false
             if name == "stop_listening" {
                 self?.micOpen = false
                 self?.stopAfterTurn = true
@@ -134,6 +138,13 @@ final class Controller: ObservableObject {
             self.phase = .listening
             self.action = ""
             self.heard = ""
+            if !self.said.isEmpty {
+                self.justDone = true
+                self.doneWork?.cancel()
+                let w = DispatchWorkItem { [weak self] in self?.justDone = false; self?.said = "" }
+                self.doneWork = w
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3.5, execute: w)
+            }
         }
         l.onError = { [weak self] why in self?.show(problem: Self.friendly(why)) }
         audio.onMic = { [weak self, weak l] pcm in

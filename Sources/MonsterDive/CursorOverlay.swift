@@ -15,6 +15,8 @@ final class CursorOverlay: ObservableObject {
     @Published var trail: [Mark] = []
     @Published var ripples: [Mark] = []
     @Published var label = ""
+    /// Where flights start: Bit's screen (global top-left points).
+    var home: CGPoint?
     private var panel: NSPanel?
     private var hideWork: DispatchWorkItem?
     private var flight = 0
@@ -46,8 +48,8 @@ final class CursorOverlay: ObservableObject {
         let t = CGPoint(x: target.x - origin.x, y: target.y - origin.y)
         self.label = label
         // Start from the last spot, or a little up and to the left.
-        let start = pos ?? CGPoint(x: t.x - 160, y: t.y - 110)
-        let steps = 8
+        let start = pos ?? home.map { CGPoint(x: $0.x - origin.x, y: $0.y - origin.y) } ?? CGPoint(x: t.x - 160, y: t.y - 110)
+        let steps = 10
         let lift = min(90, hypot(t.x - start.x, t.y - start.y) * 0.25)
         for i in 1...steps {
             DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(28 * i)) { [weak self] in

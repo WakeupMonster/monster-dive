@@ -37,65 +37,74 @@ struct PillView: View {
         }
     }
 
-    /// Small notch while nothing is happening; the full pill while a
-    /// session runs or there is a problem to read.
-    var expanded: Bool { c.on || c.phase == .error }
+    @State private var hover = false
 
-    var body: some View {
-        VStack(spacing: 0) {
-            ZStack(alignment: .top) {
-                Capsule()
-                    .fill(Color(red: 0.03, green: 0.025, blue: 0.02).opacity(0.94))
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
-                if expanded {
-                    Scanlines().clipShape(Capsule()).opacity(0.9)
-                    full.transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
-                } else {
-                    HStack(spacing: 7) {
-                        PixelArrowView(cell: 0.95).shadow(color: Brand.orange.opacity(0.75), radius: 2.5)
-                        Text("Dive").font(.system(size: 11, weight: .semibold, design: .rounded)).foregroundStyle(.white.opacity(0.85))
-                    }
-                    .frame(maxHeight: .infinity)
-                    .transition(.opacity)
-                }
-            }
-            .frame(width: expanded ? 400 : 84, height: expanded ? 58 : 28)
-            .contentShape(Capsule())
-            .onTapGesture { c.toggle() }
-            .help(expanded ? "" : "Dive · hold ⌥Space to talk, tap for hands-free")
-            Spacer(minLength: 0)
+    var mood: BitView.Mood {
+        if c.phase == .error { return .error }
+        if c.justDone { return .done }
+        switch c.phase {
+        case .off: return .idle
+        case .connecting: return .thinking
+        case .listening: return (c.micOpen || c.mode == .handsFree) ? .listening : .idle
+        case .working: return (c.action.isEmpty || c.action.hasPrefix("Thinking")) ? .thinking : .working
+        case .speaking: return .speaking
+        case .error: return .error
         }
-        .frame(width: 440, height: 90, alignment: .top)
-        .animation(.spring(response: 0.38, dampingFraction: 0.82), value: expanded)
     }
 
-    var full: some View {
-        HStack(spacing: 11) {
-            lead.frame(width: 30, height: 30)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(c.phase == .error ? Color(red: 1, green: 0.55, blue: 0.5) : .white)
-                    .lineLimit(2)
-                if let s = subtitle {
-                    Text(s).font(.system(size: 11.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(Color(red: 0.79, green: 0.75, blue: 0.71)).lineLimit(1)
+    /// What Bit says in its bubble, or nil for no bubble.
+    var bubble: String? {
+        if c.phase == .error { return title }
+        if c.justDone, !c.said.isEmpty { return c.said }
+        if !c.on { return hover ? "Hold ⌥Space to talk · tap for hands-free" : nil }
+        return title
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Color.clear.frame(width: 300 - 26 - 8)
+            BitView(mood: mood, level: c.level, scale: 1.1)
+                .padding(.top, 5)
+                .offset(y: mood == .done ? -3 : 0)
+                .animation(.spring(response: 0.25, dampingFraction: 0.45), value: mood == .done)
+                .contentShape(Rectangle())
+                .onTapGesture { c.toggle() }
+                .onHover { hover = $0 }
+            if let text = bubble {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(text)
+                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                            .foregroundStyle(c.phase == .error ? Color(red: 0.8, green: 0.15, blue: 0.1) : BitView.ink)
+                            .lineLimit(2)
+                        if let s = subtitle, c.on, !c.justDone {
+                            Text(s).font(.system(size: 11, weight: .medium, design: .rounded))
+                                .foregroundStyle(BitView.ink.opacity(0.55)).lineLimit(1)
+                        }
+                    }
+                    if c.on {
+                        Button { c.stop() } label: {
+                            ZStack {
+                                Circle().fill(BitView.ink.opacity(0.08))
+                                Rectangle().fill(BitView.ink).frame(width: 7, height: 7)
+                            }.frame(width: 22, height: 22)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Stop")
+                    }
                 }
+                .padding(.horizontal, 11).padding(.vertical, 7)
+                .background(BubbleShape().fill(Color.white.opacity(0.97)))
+                .overlay(BubbleShape().stroke(BitView.ink.opacity(0.12), lineWidth: 1))
+                .frame(maxWidth: 270, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 8)
+                .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .leading)))
             }
             Spacer(minLength: 0)
-            if c.on {
-                Button { c.stop() } label: {
-                    ZStack {
-                        Circle().fill(Color.white.opacity(0.13))
-                        Rectangle().fill(.white).frame(width: 9, height: 9)
-                    }.frame(width: 28, height: 28)
-                }
-                .buttonStyle(.plain)
-                .help("Stop")
-            }
         }
-        .padding(.leading, 16).padding(.trailing, 12).padding(.top, 10).padding(.bottom, 8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .frame(width: 600, height: 90, alignment: .topLeading)
+        .animation(.easeOut(duration: 0.18), value: bubble)
     }
 
     @ViewBuilder var lead: some View {
@@ -109,6 +118,19 @@ struct PillView: View {
         case .off:
             PixelArrowView(cell: 1.6).shadow(color: Brand.orange.opacity(0.6), radius: 3)
         }
+    }
+}
+
+/// Speech bubble with a small tail pointing left, at Bit.
+struct BubbleShape: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path(roundedRect: r, cornerRadius: 12)
+        let y = min(r.minY + 18, r.midY)
+        p.move(to: CGPoint(x: r.minX + 1, y: y - 5))
+        p.addLine(to: CGPoint(x: r.minX - 6, y: y))
+        p.addLine(to: CGPoint(x: r.minX + 1, y: y + 5))
+        p.closeSubpath()
+        return p
     }
 }
 

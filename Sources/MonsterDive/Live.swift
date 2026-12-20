@@ -13,7 +13,7 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
         switch language {
         case "english": lang = "Always reply in English."
         case "hinglish": lang = "Always reply in Hinglish (Hindi words in a natural Indian English mix)."
-        default: lang = "Reply in the language the user just used: English for English, Hinglish or Hindi for Hinglish or Hindi."
+        default: lang = "Match the user's language every time: if their request has any Hindi words (karo, kholo, pe, aur, kya...), reply in Hinglish (\"Ho gaya Sir, ...\"); only a request fully in English gets an English reply."
         }
         return """
         Your voice and manner: a calm, confident, warm personal assistant, like Jarvis. Address the user as "\(name)". \(lang) \
