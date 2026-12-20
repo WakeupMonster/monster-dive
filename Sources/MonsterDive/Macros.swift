@@ -252,10 +252,26 @@ enum Macros {
             // badge, then for the page to stop changing.
             if !badgeSeen { _ = await settle(timeout: 3) { cartCount([$0]) != nil }; badgeSeen = true }
             try? await Task.sleep(nanoseconds: 600_000_000)
-            let products = page.filter { $0.inPage && $0.role == "AXLink" }
+            let listed: [(AX.Item, Int)] = page.filter { $0.inPage && $0.role == "AXLink" }
                 .map { ($0, want.filter(Set(words($0.label)).contains).count) }
                 .filter { $0.1 > 0 }
-                .filter { AX.isShown($0.0) }   // not a hidden list drawn elsewhere
+            // Look at the screen: keep only products whose name is really
+            // drawn where the page says (a hidden list once put "Green
+            // Capsicum" on top of a Green Chilli card).
+            let drawn = await ScreenText.lines()
+            var products: [(AX.Item, Int)] = []
+            for p in listed {
+                let mine = Set(words(p.0.label).filter { $0.count >= 3 })
+                let area = p.0.frame.insetBy(dx: -30, dy: -20)
+                let seen = drawn.contains { line in
+                    let lw = Set(words(line.0))
+                    return line.1.intersects(area) && !mine.intersection(lw).isEmpty && want.contains(where: lw.contains)
+                }
+                if seen || drawn.isEmpty { products.append(p) }
+            }
+            if products.count < listed.count {
+                Trace.log("cart_not_drawn", ["query": query, "kept": products.count, "listed": listed.count])
+            }
             let adds = page.filter { $0.inPage && isAdd($0) }
             guard !adds.isEmpty else { report.append("\(query): not found (no Add buttons)"); continue }
             // best product: most matching words, then the first on the page
@@ -275,7 +291,8 @@ enum Macros {
             let asked = Int(query.components(separatedBy: CharacterSet.decimalDigits.inverted).first { !$0.isEmpty } ?? "")
             // the product's card: its column (about 15% of the screen wide), from its name down
             let colW = max(best.frame.width + 20, Screen.bounds.width * 0.15)
-            let card = CGRect(x: best.frame.minX - 15, y: best.frame.maxY - 10, width: colW, height: 110)
+            var card = CGRect(x: best.frame.minX - 15, y: best.frame.maxY - 10, width: colW, height: 110)
+            var nameAt = best.frame
             _ = add
             var steps: [String] = []
             var qtyOnCard: Int? = nil
@@ -324,7 +341,16 @@ enum Macros {
                 let again = await see(card: card)
                 let numberNear = again.items.contains { $0.inPage && Int($0.label.trimmingCharacters(in: .whitespaces)) != nil
                     && abs($0.center.y - a.center.y) < 45 && abs($0.center.x - a.center.x) < 70 && $0.frame.width < 60 }
-                guard let a2 = again.cardAdd, hypot(a2.center.x - a.center.x, a2.center.y - a.center.y) < 6, !numberNear, !again.panelOpen else {
+                // and the product itself has not moved (a banner loading above
+                // once pushed the cards down and the press hit the next card)
+                let nameNow = again.items.filter { $0.inPage && $0.role == "AXLink" && $0.label == name }
+                    .min { hypot($0.frame.minX - nameAt.minX, $0.frame.minY - nameAt.minY) < hypot($1.frame.minX - nameAt.minX, $1.frame.minY - nameAt.minY) }
+                if let nn = nameNow, hypot(nn.frame.minX - nameAt.minX, nn.frame.minY - nameAt.minY) > 4 {
+                    nameAt = nn.frame
+                    card = CGRect(x: nn.frame.minX - 15, y: nn.frame.maxY - 10, width: colW, height: 110)
+                    steps.append("waited: the page moved"); continue
+                }
+                guard nameNow != nil, let a2 = again.cardAdd, hypot(a2.center.x - a.center.x, a2.center.y - a.center.y) < 6, !numberNear, !again.panelOpen else {
                     steps.append("waited: the card changed"); continue
                 }
                 cardPresses += 1; pressedInPanel = false

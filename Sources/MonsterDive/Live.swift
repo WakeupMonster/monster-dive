@@ -59,6 +59,7 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     - Gmail: only ever use gmail_draft. Never open a mail.google.com compose link yourself. If gmail_draft says NOT DONE, tell the user; don't try another way.
     - YouTube comments: use youtube_comment.
     - If the user asks to do something again, do it again. Never refuse a repeat.
+    - Maths in Calculator: type the whole sum exactly as said, in one go, and let Calculator apply the order of operations ("10 + 10 × 20, then divide by 30" → type "10+10*20=" then "/30="). Read the answer from the display.
     - Report exactly what the tool result says: "already paused" means say it was already paused; NOT DONE / NOT ADDED means say it did not work.
     - Speak once per request: one short sentence after the last action (or one short summary for several tasks). Never repeat yourself.
     - If the user says \(Controller.stopWords), or is talking to someone else: give a short goodbye and call stop_listening.

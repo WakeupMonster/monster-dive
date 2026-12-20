@@ -45,3 +45,30 @@ enum Screen {
 
     static var canCapture: Bool { CGPreflightScreenCaptureAccess() }
 }
+
+import Vision
+
+/// Reads the words actually drawn on screen (Apple's on-device text
+/// recognition), to check that something the page tree lists is really there.
+enum ScreenText {
+    /// Recognised text lines with their boxes in global points (top-left).
+    static func lines() async -> [(String, CGRect)] {
+        guard let data = await Screen.jpeg(maxWidth: 1920, quality: 0.85),
+              let img = NSBitmapImageRep(data: data)?.cgImage else { return [] }
+        let b = Screen.bounds
+        return await withCheckedContinuation { cont in
+            let req = VNRecognizeTextRequest { r, _ in
+                let obs = (r.results as? [VNRecognizedTextObservation]) ?? []
+                cont.resume(returning: obs.compactMap { o in
+                    guard let t = o.topCandidates(1).first?.string else { return nil }
+                    let bb = o.boundingBox   // normalised, bottom-left origin
+                    return (t, CGRect(x: b.minX + bb.minX * b.width, y: b.minY + (1 - bb.maxY) * b.height,
+                                      width: bb.width * b.width, height: bb.height * b.height))
+                })
+            }
+            req.recognitionLevel = .fast
+            req.usesLanguageCorrection = false
+            do { try VNImageRequestHandler(cgImage: img).perform([req]) } catch { cont.resume(returning: []) }
+        }
+    }
+}
