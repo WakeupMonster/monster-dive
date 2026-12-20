@@ -117,7 +117,7 @@ enum Skin: String, CaseIterable, Identifiable {
     var eyes: Color {
         switch self {
         case .bit: return Brand.orange
-        case .iron: return Color(red: 0.88, green: 0.97, blue: 1)
+        case .iron: return Color(red: 0.55, green: 0.9, blue: 1)
         case .doom: return Color(red: 0.4, green: 1, blue: 0.5)
         }
     }
