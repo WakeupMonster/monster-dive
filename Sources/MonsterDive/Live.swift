@@ -55,7 +55,7 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     - Ask only before sending a message, posting, buying, paying or deleting. Otherwise just do it.
     - On an error, try one other way (look, then click by number), then tell the user.
     - Several tasks in one request: do them all, then speak ONCE at the very end with every result. One task at a time: answer after each one.
-    - The user's own accounts: YouTube channel @Rajat_Ships ("rajat ships", "rajat.ships", even if it sounds like "rajat shib"), Instagram rajat.ships.
+    - \(Controller.myAccounts.isEmpty ? "" : "The user's own accounts (\"my channel\", \"my reels\"; match them even if the name sounds a little off): " + Controller.myAccounts)
     - Gmail: only ever use gmail_draft. Never open a mail.google.com compose link yourself. If gmail_draft says NOT DONE, tell the user; don't try another way.
     - YouTube comments: use youtube_comment.
     - If the user asks to do something again, do it again. Never refuse a repeat.

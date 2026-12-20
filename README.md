@@ -83,7 +83,7 @@ Dive uses your own Gemini key, so you pay Google directly. A typical one-line re
 You need macOS 14+, Xcode 16 command line tools and an Apple Development certificate (free with an Apple ID).
 
 ```bash
-git clone <this repo> monster-dive && cd monster-dive
+git clone https://github.com/WakeupMonster/monster-dive.git && cd monster-dive
 ./scripts/build-app.sh            # builds, signs, installs to /Applications
 open "/Applications/Monster Dive.app"
 ```

@@ -284,6 +284,7 @@ private struct VoicePage: View {
     @AppStorage(Controller.callMeKey) private var callMe = "Sir"
     @AppStorage(Controller.languageKey) private var language = "auto"
     @AppStorage(Controller.skinKey) private var skinName = "bit"
+    @AppStorage(Controller.myAccountsKey) private var myAccounts = ""
 
     static let voices: [(String, String)] = [
         ("Charon", "Deep, calm male · the Jarvis pick"), ("Orus", "Firm, steady male"),
@@ -313,6 +314,11 @@ private struct VoicePage: View {
                     Text("Always Hinglish").tag("hinglish")
                 }
                 .labelsHidden().pickerStyle(.menu).fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("My accounts").foregroundStyle(DashboardView.dim)
+                TextField("YouTube @MyChannel, Instagram my.handle", text: $myAccounts).textFieldStyle(.roundedBorder)
+                Text("So “my channel” or “my reels” goes to the right place.").font(.caption).foregroundStyle(DashboardView.dim)
             }
             Text("Changes apply to the next session.").font(.caption).foregroundStyle(DashboardView.dim)
         }

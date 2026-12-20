@@ -37,6 +37,8 @@ final class Controller: ObservableObject {
     static let defaultModel = "gemini-4-live", defaultVoice = "Kore"
     var model: String { UserDefaults.standard.string(forKey: Self.modelKey) ?? Self.defaultModel }
     var voice: String { UserDefaults.standard.string(forKey: Self.voiceKey) ?? Self.defaultVoice }
+    nonisolated static let myAccountsKey = "myAccounts"
+    nonisolated static var myAccounts: String { UserDefaults.standard.string(forKey: myAccountsKey)?.trimmingCharacters(in: .whitespaces) ?? "" }
     nonisolated static let stopWordsKey = "stopWords", defaultStopWords = "bas, stop listening, ruko, ab mat suno, bye"
     nonisolated static var stopWords: String {
         let w = UserDefaults.standard.string(forKey: stopWordsKey)?.trimmingCharacters(in: .whitespaces) ?? ""
