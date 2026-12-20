@@ -94,8 +94,13 @@ enum Apps {
         let cfg = NSWorkspace.OpenConfiguration()
         cfg.activates = true
         do {
-            if let app = browserURL(browser) {
+            let app = browserURL(browser) ?? NSWorkspace.shared.urlForApplication(toOpen: url)
+            if let app {
                 _ = try await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: cfg)
+                // A link opened from a background app leaves the browser
+                // behind the window in front (macOS's cooperative
+                // activation); opening the app itself brings it forward.
+                _ = try? await NSWorkspace.shared.openApplication(at: app, configuration: cfg)
             } else {
                 _ = try await NSWorkspace.shared.open(url, configuration: cfg)
             }

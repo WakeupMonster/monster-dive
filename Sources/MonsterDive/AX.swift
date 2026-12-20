@@ -156,7 +156,14 @@ enum AX {
     }
 
     /// Press (or focus, for a field) an element. Falls back to a real click.
+    /// Shows Dive's pixel cursor flying to a point (global, top-left).
+    static func show(_ p: CGPoint, _ label: String) {
+        let short = label.count > 28 ? String(label.prefix(27)) + "…" : label
+        DispatchQueue.main.async { CursorOverlay.shared.fly(to: p, label: short) }
+    }
+
     static func activate(_ it: Item) -> String {
+        show(it.center, it.label)
         if it.isField {
             AXUIElementSetAttributeValue(it.element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
             Input.click(it.center)

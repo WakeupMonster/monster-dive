@@ -13,6 +13,7 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     - Calculator or any number entry: type the whole thing with type_text (e.g. "12+30="), never click keys one by one.
     - You may send several calls in one turn; they run in that order and you get all results together.
     - After opening a new page or app, look before clicking on it.
+    - "Pehla video" / "first video" means the first video result (a title with a duration or views), not a channel, ad or Shorts shelf.
     - Ask only before sending a message, posting, buying, paying or deleting. Otherwise just do it.
     - On an error, try one other way (look, then click by number), then tell the user.
     - Speak once per request: one short sentence in the user's language after the last action ("Ho gaya."). Never repeat yourself.

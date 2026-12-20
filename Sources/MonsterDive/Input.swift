@@ -68,6 +68,16 @@ enum Input {
 
     /// Clicks at a global point (top-left origin). Moves the cursor there first.
     static func click(_ p: CGPoint, double: Bool = false, right: Bool = false) {
+        // Put the person's pointer back afterwards: Dive's own (drawn)
+        // cursor shows where it clicked, the real one stays theirs.
+        let home = CGEvent(source: nil)?.location
+        defer {
+            if let h = home {
+                usleep(15_000)
+                CGWarpMouseCursorPosition(h)
+                CGAssociateMouseAndMouseCursorPosition(1)
+            }
+        }
         CGWarpMouseCursorPosition(p)
         CGAssociateMouseAndMouseCursorPosition(1)
         let src = CGEventSource(stateID: .hidSystemState)

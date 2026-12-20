@@ -1,0 +1,45 @@
+import AppKit
+import SwiftUI
+
+/// Development only (dev inbox): pictures for checking the design.
+@MainActor
+enum DevShots {
+    static let dir = Trace.dir.appendingPathComponent("shots", isDirectory: true)
+
+    /// Renders the pill in every state to PNGs.
+    static func pill() {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let cases: [(String, (Controller) -> Void)] = [
+            ("off", { _ in }),
+            ("listening", { $0.phase = .listening; $0.micOpen = true; $0.level = 0.45 }),
+            ("heard", { $0.phase = .listening; $0.micOpen = true; $0.level = 0.3; $0.heard = "YouTube pe rajat dot ships search karo" }),
+            ("working", { $0.phase = .working; $0.action = "Searching YouTube for rajat.ships"; $0.heard = "YouTube pe rajat dot ships search karo" }),
+            ("speaking", { $0.phase = .speaking; $0.said = "Ho gaya, search kar diya."; $0.heard = "YouTube pe rajat dot ships search karo" }),
+            ("handsfree", { $0.phase = .listening; $0.mode = .handsFree; $0.micOpen = true; $0.level = 0.1 }),
+            ("error", { $0.phase = .error; $0.problem = "Gemini refused the key. Check it in Settings." }),
+        ]
+        for (name, set) in cases {
+            let c = Controller()
+            set(c)
+            let host = NSHostingView(rootView: PillView(c: c).background(Color(white: 0.92)))
+            host.frame = NSRect(x: 0, y: 0, width: 420, height: 80)
+            let w = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            w.contentView = host
+            host.layoutSubtreeIfNeeded()
+            if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("pill-\(name).png"))
+            }
+        }
+        Trace.log("dev_shots", ["dir": dir.path])
+    }
+
+    /// A real screenshot that includes Dive's own pill and cursor.
+    static func snap() async {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        if let jpg = await Screen.jpeg(maxWidth: 1600, quality: 0.8, includeSelf: true) {
+            try? jpg.write(to: dir.appendingPathComponent("snap.jpg"))
+            Trace.log("dev_snap")
+        }
+    }
+}

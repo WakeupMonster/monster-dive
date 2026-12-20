@@ -75,6 +75,7 @@ enum Tools {
             guard let x = n("x"), let y = n("y") else { return Result(text: "error: x and y needed") }
             let r = Screen.bounds
             let p = CGPoint(x: r.minX + x / 1000 * r.width, y: r.minY + y / 1000 * r.height)
+            AX.show(p, "")
             Input.click(p, double: b("double"))
             return Result(text: "clicked at \(Int(x)),\(Int(y))")
         case "type_text":
@@ -103,7 +104,7 @@ enum Tools {
         let t = target.trimmingCharacters(in: .whitespaces)
         if t.hasPrefix("#"), let i = Int(t.dropFirst()), i >= 0, i < AX.lastItems.count {
             let it = AX.lastItems[i]
-            if double { Input.click(it.center, double: true); return Result(text: "double-clicked \"\(it.label)\"") }
+            if double { AX.show(it.center, it.label); Input.click(it.center, double: true); return Result(text: "double-clicked \"\(it.label)\"") }
             return Result(text: AX.activate(it))
         }
         let items = AX.items()
@@ -112,7 +113,7 @@ enum Tools {
             let names = items.prefix(40).map { "\"\($0.label)\"" }.filter { $0 != "\"\"" }.joined(separator: ", ")
             return Result(text: "error: nothing called \"\(t)\" in the front window. Visible: \(names). Call look to see the screen.")
         }
-        if double { Input.click(it.center, double: true); return Result(text: "double-clicked \"\(it.label)\"") }
+        if double { AX.show(it.center, it.label); Input.click(it.center, double: true); return Result(text: "double-clicked \"\(it.label)\"") }
         return Result(text: AX.activate(it))
     }
 

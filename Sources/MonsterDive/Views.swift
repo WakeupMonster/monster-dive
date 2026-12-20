@@ -7,18 +7,20 @@ enum Brand {
     static let cream = Color(red: 1, green: 0.992, blue: 0.941)        // #FFFDF0
 }
 
-/// The floating pill at the top of the screen. It never takes focus.
+/// The floating pill at the top of the screen, styled like a small CRT
+/// screen: near-black glass, faint scanlines, orange phosphor. It never
+/// takes focus.
 struct PillView: View {
     @ObservedObject var c: Controller
 
     var title: String {
         if let p = c.problem { return p }
         switch c.phase {
-        case .off: return "Hold ⌥Space to talk · tap for hands-free"
-        case .connecting: return "Connecting…"
+        case .off: return "Hold ⌥Space to talk"
+        case .connecting: return "Waking up…"
         case .listening:
             if !c.heard.isEmpty { return c.heard }
-            if c.mode == .handsFree { return "Listening… say “bas” or tap ⌥Space to stop" }
+            if c.mode == .handsFree { return "Listening…" }
             return c.micOpen ? "Listening… let go to send" : "Hold ⌥Space to talk"
         case .working: return c.action.isEmpty ? "Working…" : c.action
         case .speaking: return c.said.isEmpty ? "…" : c.said
@@ -28,52 +30,111 @@ struct PillView: View {
 
     var subtitle: String? {
         switch c.phase {
-        case .working where !c.heard.isEmpty: return "“\(c.heard)”"
-        case .speaking where !c.heard.isEmpty: return "“\(c.heard)”"
+        case .off: return "Tap for hands-free · say “bas” to stop"
+        case .listening where c.mode == .handsFree && c.heard.isEmpty: return "Hands-free · say “bas” or tap ⌥Space to stop"
+        case .working, .speaking: return c.heard.isEmpty ? nil : "“\(c.heard)”"
         default: return nil
         }
     }
 
-    var dot: Color {
-        switch c.phase {
-        case .off: return Brand.ink.opacity(0.3)
-        case .connecting: return .yellow
-        case .listening: return Brand.orange
-        case .working: return .blue
-        case .speaking: return .green
-        case .error: return .red
-        }
-    }
-
     var body: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                Circle().fill(dot.opacity(0.25))
-                    .frame(width: 26 + CGFloat(c.phase == .listening ? c.level * 24 : 0),
-                           height: 26 + CGFloat(c.phase == .listening ? c.level * 24 : 0))
-                Circle().fill(dot).frame(width: 14, height: 14)
-                    .overlay(Circle().stroke(Brand.ink, lineWidth: 1.5))
-            }
-            .frame(width: 34, height: 34)
-            .animation(.easeOut(duration: 0.08), value: c.level)
+        HStack(spacing: 11) {
+            lead.frame(width: 30, height: 30)
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Brand.ink).lineLimit(2)
+                Text(title)
+                    .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(c.phase == .error ? Color(red: 1, green: 0.55, blue: 0.5) : .white)
+                    .lineLimit(2)
                 if let s = subtitle {
                     Text(s).font(.system(size: 11.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(Brand.ink.opacity(0.6)).lineLimit(1)
+                        .foregroundStyle(Color(red: 0.79, green: 0.75, blue: 0.71)).lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
+            if c.on {
+                Button { c.stop() } label: {
+                    ZStack {
+                        Circle().fill(Color.white.opacity(0.12))
+                        Rectangle().fill(.white).frame(width: 9, height: 9)
+                    }.frame(width: 28, height: 28)
+                }
+                .buttonStyle(.plain)
+                .help("Stop")
+            }
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .frame(width: 380, alignment: .leading)
-        .background(Capsule().fill(Brand.cream))
-        .overlay(Capsule().stroke(Brand.ink, lineWidth: 2))
-        .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+        .padding(.leading, 12).padding(.trailing, 9).padding(.vertical, 8)
+        .frame(width: 400, alignment: .leading)
+        .background(
+            ZStack {
+                Capsule().fill(Color(red: 0.05, green: 0.04, blue: 0.03).opacity(0.94))
+                Scanlines().clipShape(Capsule())
+                Capsule().strokeBorder(Color.white.opacity(0.09), lineWidth: 1)
+            }
+        )
+        .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
         .padding(10)
         .contentShape(Capsule())
         .onTapGesture { c.toggle() }
+    }
+
+    @ViewBuilder var lead: some View {
+        switch c.phase {
+        case .listening, .speaking:
+            PixelBars(level: c.phase == .listening ? c.level : 0.55, live: c.phase == .speaking || c.micOpen || c.mode == .handsFree)
+        case .connecting, .working:
+            BlinkBlock()
+        case .error:
+            Text("!").font(.system(size: 20, weight: .heavy, design: .monospaced)).foregroundStyle(Color(red: 1, green: 0.4, blue: 0.35))
+        case .off:
+            PixelArrowView(cell: 1.6).shadow(color: Brand.orange.opacity(0.6), radius: 3)
+        }
+    }
+}
+
+/// Very faint horizontal lines, like a CRT screen.
+struct Scanlines: View {
+    var body: some View {
+        Canvas { ctx, size in
+            var y: CGFloat = 0
+            while y < size.height {
+                ctx.fill(Path(CGRect(x: 0, y: y, width: size.width, height: 1)), with: .color(.white.opacity(0.035)))
+                y += 3
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// Five orange "phosphor" bars that move in pixel steps with the voice.
+struct PixelBars: View {
+    var level: Float
+    var live: Bool
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 15, paused: !live)) { tl in
+            let t = tl.date.timeIntervalSinceReferenceDate
+            HStack(alignment: .center, spacing: 2.5) {
+                ForEach(0..<5, id: \.self) { i in
+                    let wobble = (sin(t * 7 + Double(i) * 1.3) + 1) / 2
+                    let v = live ? max(0.18, min(1, Double(level) * 2.2 * (0.55 + 0.45 * wobble) + 0.12 * wobble)) : 0.2
+                    let steps = (v * 6).rounded() / 6
+                    Rectangle().fill(Brand.orange)
+                        .frame(width: 3.5, height: max(4, 26 * steps))
+                        .shadow(color: Brand.orange.opacity(0.8), radius: 3)
+                }
+            }
+        }
+    }
+}
+
+/// A blinking block cursor while it connects or thinks.
+struct BlinkBlock: View {
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { tl in
+            let on = Int(tl.date.timeIntervalSinceReferenceDate * 2) % 2 == 0
+            Rectangle().fill(Brand.orange.opacity(on ? 1 : 0.15))
+                .frame(width: 10, height: 18)
+                .shadow(color: Brand.orange.opacity(on ? 0.8 : 0), radius: 4)
+        }
     }
 }
 

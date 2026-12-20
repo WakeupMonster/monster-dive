@@ -9,13 +9,13 @@ enum Screen {
         return CGDisplayBounds(id)
     }
 
-    static func jpeg(maxWidth: Int = 1280, quality: Double = 0.6) async -> Data? {
+    static func jpeg(maxWidth: Int = 1280, quality: Double = 0.6, includeSelf: Bool = false) async -> Data? {
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
             guard let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) ?? content.displays.first
             else { return nil }
             // Leave our own windows (the pill) out of the picture.
-            let mine = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
+            let mine = includeSelf ? [] : content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
             let filter = SCContentFilter(display: display, excludingApplications: mine, exceptingWindows: [])
             let cfg = SCStreamConfiguration()
             let scale = min(1, Double(maxWidth) / Double(display.width))

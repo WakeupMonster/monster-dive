@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import Carbon
+import Combine
 import SwiftUI
 
 @main
@@ -29,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var status: NSStatusItem!
     var settings: NSWindow?
     var hotKey: EventHotKeyRef?
+    var phaseWatch: AnyCancellable?
 
     func applicationDidFinishLaunching(_ n: Notification) {
         AppDelegate.shared = self
@@ -36,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                 "ax": AX.trusted, "screen": Screen.canCapture])
         makeMainMenu()
         makePanel()
+        CursorOverlay.shared.install()
         makeMenu()
         registerHotKey()
         askPermissions()
@@ -45,7 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func makePanel() {
         let host = NSHostingView(rootView: PillView(c: controller))
-        let size = NSSize(width: 400, height: 76)
+        let size = NSSize(width: 420, height: 80)
         panel = PillPanel(contentRect: NSRect(origin: .zero, size: size),
                           styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.contentView = host
@@ -87,7 +90,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func makeMenu() {
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        status.button?.title = "👾"
+        status.button?.image = PixelArrow.menuImage(active: false)
+        status.button?.toolTip = "Dive"
+        phaseWatch = controller.$phase.sink { [weak self] p in
+            self?.status.button?.image = PixelArrow.menuImage(active: p != .off && p != .error)
+        }
         let m = NSMenu()
         m.addItem(withTitle: "Talk / Stop  (⌥Space)", action: #selector(toggle), keyEquivalent: "")
         m.addItem(withTitle: "Show or hide the pill", action: #selector(togglePill), keyEquivalent: "")
@@ -175,6 +182,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     c.hotDown(at: t)
                     c.hotUp(at: t.addingTimeInterval(0.12))
                 case "!stop": c.stop()
+                case "!shots": DevShots.pill()
+                case "!snap": Task { await DevShots.snap() }
+                case _ where line.hasPrefix("!fly "):
+                    let n = line.split(separator: " ").compactMap { Double($0) }
+                    if n.count == 2 { CursorOverlay.shared.fly(to: CGPoint(x: n[0], y: n[1]), label: "Subscribe") }
                 default: c.typed(line)
                 }
             }
