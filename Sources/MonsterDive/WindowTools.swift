@@ -136,6 +136,7 @@ enum WindowTools {
                 try? await Task.sleep(nanoseconds: 900_000_000)
             }
             let got = setFrame(w, target)
+            AXUIElementPerformAction(w, kAXRaiseAction as CFString)   // in front, not hidden behind others
             app.activate()
             if let g = got, close(g, target) {
                 return "✓ SEEN: \(appName) now fills the \(action.replacingOccurrences(of: "_", with: " ")) of the screen"
@@ -195,9 +196,20 @@ enum WindowTools {
                     target = await newWindow(app, besides: old)
                 }
             }
-            guard let app, let w = target else { out.append("\(it.app) → \(it.slot): ✗ NOT DONE: no window to move"); continue }
+            guard let app, var w = target else { out.append("\(it.app) → \(it.slot): ✗ NOT DONE: no window to move"); continue }
+            var r = await move(w, of: app, to: it.slot)
+            if r.hasPrefix("✗") {
+                // An old window that won't move (on another desktop, odd
+                // state): open a fresh one and move that instead.
+                await bringFront(app)
+                let now = windows(app)
+                _ = Input.press("cmd+n")
+                if let fresh = await newWindow(app, besides: now) {
+                    w = fresh
+                    r = await move(w, of: app, to: it.slot)
+                }
+            }
             placed.append(w)
-            let r = await move(w, of: app, to: it.slot)
             out.append("\(app.localizedName ?? it.app) → \(it.slot): \(r)")
         }
         return out.joined(separator: "\n")
