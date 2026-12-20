@@ -18,7 +18,10 @@ enum Tools {
          "description": "Search a site directly in one step: youtube, google, amazon, flipkart, instagram, maps, wikipedia, github, reddit, x, linkedin, spotify, gmail, images, news, swiggy, zomato. Always use this instead of clicking a search box.",
          "parametersJsonSchema": obj(["site": str, "query": str, "browser": str], required: ["site", "query"])],
         ["name": "look",
-         "description": "See the screen: returns a numbered list of the front window's buttons, links and fields with positions on a 0-1000 grid, plus a screenshot. Call it only when you need to find something on the screen.",
+         "description": "See the screen: returns a numbered list of the front window's buttons, links and fields with positions on a 0-1000 grid. A screenshot comes along only when the list is thin or picture is true. Call it only when you need to find something on the screen.",
+         "parametersJsonSchema": obj(["picture": ["type": "boolean"]], required: [])],
+        ["name": "stop_listening",
+         "description": "Turn the microphone off and end the session. Use when the user says to stop listening, be quiet, go to sleep, bye, 'bas', 'ruko', 'ab mat suno', or that they are talking to someone else.",
          "parametersJsonSchema": obj([:], required: [])],
         ["name": "click",
          "description": "Click a button, link, tab, menu or field in the front window, by its visible name (\"Subscribe\", \"Compose\") or by number from the last look (\"#12\").",
@@ -63,7 +66,9 @@ enum Tools {
         case "search":
             return Result(text: await Apps.search(site: s("site"), query: s("query"), browser: s("browser")))
         case "look":
-            return await look()
+            return await look(picture: b("picture"))
+        case "stop_listening":
+            return Result(text: "ok, the microphone turns off after your goodbye")
         case "click":
             return await MainActorHop.run { click(s("target"), double: b("double")) }
         case "click_at":
@@ -111,31 +116,41 @@ enum Tools {
         return Result(text: AX.activate(it))
     }
 
-    static func look() async -> Result {
-        // Just opened something: wait until the window stops changing
-        // (at least 0.8 s after opening, at most 3.5 s).
+    static func look(picture: Bool) async -> Result {
+        // Just opened something: wait until the window stops changing.
+        // Web pages: until their content count holds (0.8-3.5 s).
+        // Native apps: their accessibility list is ready almost at once.
         let since = Date().timeIntervalSince(lastNavigation)
         var items: [AX.Item] = []
         if since < 3.5 {
-            if since < 0.8 { try? await Task.sleep(nanoseconds: UInt64((0.8 - since) * 1e9)) }
+            if since < 0.5 { try? await Task.sleep(nanoseconds: UInt64((0.5 - since) * 1e9)) }
             var previous = -1
             let stop = lastNavigation.addingTimeInterval(3.5)
             while Date() < stop {
                 items = await MainActorHop.run { AX.items() }
-                let pageCount = items.filter(\.inPage).count
-                if pageCount > 3 && pageCount == previous { break }
-                previous = pageCount
-                try? await Task.sleep(nanoseconds: 300_000_000)
+                // In a browser only the page counts: Chrome's own buttons are
+                // there long before the page has loaded.
+                let browser = AX.frontIsBrowser
+                let count = browser ? items.filter(\.inPage).count : items.count
+                if count > 3 && count == previous && (!browser || Date().timeIntervalSince(lastNavigation) > 0.8) { break }
+                previous = count
+                try? await Task.sleep(nanoseconds: 250_000_000)
             }
-            Trace.log("look_waited", ["ms": Int(Date().timeIntervalSince(lastNavigation) * 1000), "page_items": items.filter(\.inPage).count])
+            Trace.log("look_waited", ["ms": Int(Date().timeIntervalSince(lastNavigation) * 1000), "items": items.count,
+                                      "page_items": items.filter(\.inPage).count])
         } else {
             items = await MainActorHop.run { AX.items() }
         }
         AX.lastItems = items
         let app = NSWorkspace.shared.frontmostApplication?.localizedName ?? "unknown"
-        let text = "Front app: \(app). Elements (number, kind, name, position on 0-1000 grid). Page content comes first; browser- items are the browser's own tabs and buttons:\n"
-            + (items.isEmpty ? "(no accessible elements; use the screenshot)" : AX.describe(items, screen: Screen.bounds))
-        return Result(text: text, jpeg: await Screen.jpeg())
+        // A screenshot costs far more than the list. Send one only when the
+        // list is thin (images, canvases, video) or the model asked for it.
+        let named = items.filter { !$0.label.isEmpty }.count
+        let sendPicture = picture || named < 12
+        let text = "Front app: \(app). Elements (number, kind, name, position on 0-1000 grid). Page content comes first; browser- items are the browser's own tabs and buttons."
+            + (sendPicture ? "" : " No screenshot attached: call look with picture true if you need to see images or layout.")
+            + "\n" + (items.isEmpty ? "(no accessible elements; use the screenshot)" : AX.describe(items, screen: Screen.bounds))
+        return Result(text: text, jpeg: sendPicture ? await Screen.jpeg(maxWidth: 1024, quality: 0.5) : nil)
     }
 }
 

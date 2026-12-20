@@ -132,11 +132,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// ⌥Space starts or stops a voice session from any app.
     func registerHotKey() {
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-            DispatchQueue.main.async { AppDelegate.shared?.controller.toggle() }
+        var specs = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
+                     EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))]
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            let down = GetEventKind(event) == UInt32(kEventHotKeyPressed)
+            let when = Date()
+            DispatchQueue.main.async {
+                guard let c = AppDelegate.shared?.controller else { return }
+                down ? c.hotDown(at: when) : c.hotUp(at: when)
+            }
             return noErr
-        }, 1, &spec, nil, nil)
+        }, 2, &specs, nil, nil)
         let id = EventHotKeyID(signature: OSType(0x4D444956), id: 1) // "MDIV"
         let status = RegisterEventHotKey(UInt32(kVK_Space), UInt32(optionKey), id, GetApplicationEventTarget(), 0, &hotKey)
         Trace.log("hotkey", ["registered": status == noErr])
@@ -157,7 +163,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let text = try? String(contentsOf: inbox, encoding: .utf8),
                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             try? FileManager.default.removeItem(at: inbox)
-            Task { @MainActor in self?.controller.typed(text.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            Task { @MainActor in
+                guard let c = self?.controller else { return }
+                switch line {
+                case "!down": c.hotDown()
+                case "!up": c.hotUp()
+                case "!toggle": c.toggle()
+                case "!tap":
+                    let t = Date()
+                    c.hotDown(at: t)
+                    c.hotUp(at: t.addingTimeInterval(0.12))
+                case "!stop": c.stop()
+                default: c.typed(line)
+                }
+            }
         }
     }
 }

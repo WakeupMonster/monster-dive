@@ -6,17 +6,17 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     enum State: String { case connecting, ready, closed }
 
     static let instructions = """
-    You are Monster Dive, a voice assistant that controls the user's Mac. The user speaks Hindi, English or Hinglish. \
-    Speed matters most. When the user asks for something, act immediately with your tools, without talking first. \
-    Rules:
-    - Websites: open_url with the exact address. Site searches ("YouTube pe X search karo", "Amazon par X dhundo"): search in one step, never click a search box.
-    - open_url and search already open a new browser tab: never press cmd+t before them ("naya tab kholo aur YouTube pe X search karo" is one search call).
-    - Apps: open_app. To use something in the front window, click it by its visible name; call look only if you don't know what is on screen, then click by #number.
-    - Names the user spells or says ("rajat dot ships") are text: "rajat.ships". Keep handles, emails and URLs exact.
-    - Do several steps in a row without asking. Ask only before sending a message, posting, buying, paying or deleting.
-    - After an action that changes the screen a lot, call look before clicking things on the new screen.
-    - If a tool returns an error, try another way once (look, then click by number), then tell the user briefly.
-    - When done, say one short sentence in the user's language ("Ho gaya, YouTube pe rajat.ships search kar diya."). No long explanations.
+    You are Monster Dive, a voice assistant that controls the user's Mac. The user speaks Hindi, English or Hinglish. Speed and few steps matter most. Act at once with tools; do not talk first.
+    - Site searches ("YouTube pe X search karo"): one search call. Websites: open_url. Both open their own new tab; never press cmd+t first.
+    - Apps: open_app. Then click things by visible name; call look only when you don't know what is on screen, then click by #number.
+    - Spoken names are exact text: "rajat dot ships" is "rajat.ships". Keep handles, emails and URLs exact.
+    - Calculator or any number entry: type the whole thing with type_text (e.g. "12+30="), never click keys one by one.
+    - You may send several calls in one turn; they run in that order and you get all results together.
+    - After opening a new page or app, look before clicking on it.
+    - Ask only before sending a message, posting, buying, paying or deleting. Otherwise just do it.
+    - On an error, try one other way (look, then click by number), then tell the user.
+    - Speak once per request: one short sentence in the user's language after the last action ("Ho gaya."). Never repeat yourself.
+    - If the user says stop listening, bye, bas, ruko, "ab mat suno", or is talking to someone else: say "Theek hai" and call stop_listening.
     """
 
     private var session: URLSession!
@@ -34,6 +34,26 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     var onTool: ((String, [String: Any]) -> Void)?
     var onTurnDone: (() -> Void)?
     var onError: ((String) -> Void)?
+
+    private var toolChain: Task<Void, Never>?
+    private var pendingCalls: [[String: Any]] = []
+    private var flushTimer: DispatchWorkItem?
+
+    /// Runs the collected calls in order, one batch after the other, and
+    /// answers them together.
+    private func flushCalls() {
+        flushTimer?.cancel()
+        guard !pendingCalls.isEmpty else { return }
+        let calls = pendingCalls
+        pendingCalls = []
+        Trace.log("tool_batch", ["count": calls.count])
+        let previous = toolChain
+        toolChain = Task { await previous?.value; await self.runTools(calls) }
+    }
+    private var mayspeak = true, mayspeakText = true, turnHadAudio = false
+    private var saidText = ""
+    /// Tokens used in this session, by kind, for the cost per task.
+    private(set) var tokens: [String: Int] = [:]
 
     // Latency tracking for the trace.
     private var lastHeardAt: Double?
@@ -90,14 +110,30 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
         return ["setup": setup]
     }
 
+    /// Audio spoken while the connection is still opening is kept and sent
+    /// once it is ready, so the first words are never lost (at most 8 s).
+    private var early: [Data] = []
+
     func sendAudio(_ pcm: Data) {
-        guard state == .ready else { return }
+        guard state == .ready else {
+            if state == .connecting && early.count < 200 { early.append(pcm) }
+            return
+        }
         send(["realtimeInput": ["audio": ["mimeType": "audio/pcm;rate=16000", "data": pcm.base64EncodedString()]]])
+    }
+
+    /// Push-to-talk released: the user finished speaking.
+    func endAudio() {
+        guard state == .ready else { return }
+        send(["realtimeInput": ["audioStreamEnd": true]])
+        Trace.log("audio_end_sent")
     }
 
     /// A typed request (from the pill's text field).
     func sendText(_ text: String) {
         guard state == .ready else { return }
+        mayspeak = true
+        mayspeakText = true
         Trace.log("typed", ["text": text])
         lastHeardAt = Trace.now
         turnFirstOutput = false
@@ -148,9 +184,13 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     private func handle(_ e: [String: Any]) {
         if e["setupComplete"] != nil {
             set(.ready)
-            Trace.log("live_ready")
+            Trace.log("live_ready", ["buffered_chunks": early.count])
+            let held = early
+            early = []
+            for chunk in held { sendAudio(chunk) }
             return
         }
+        if let u = e["usageMetadata"] as? [String: Any] { usage(u) }
         if let u = e["sessionResumptionUpdate"] as? [String: Any], let h = u["newHandle"] as? String { resumeHandle = h }
         if e["goAway"] != nil { Trace.log("live_goaway") }
         if let err = e["error"] { fail("server: \(err)") }
@@ -158,6 +198,8 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
             if let t = content["inputTranscription"] as? [String: Any], let text = t["text"] as? String, !text.isEmpty {
                 if heardText.isEmpty { turnFirstOutput = false }
                 heardText += text
+                mayspeak = true
+                mayspeakText = true
                 lastHeardAt = Trace.now
                 DispatchQueue.main.async { self.onHeard?(self.heardText) }
             }
@@ -169,17 +211,31 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
                 for p in parts {
                     if let inline = p["inlineData"] as? [String: Any], let b64 = inline["data"] as? String,
                        let pcm = Data(base64Encoded: b64) {
-                        firstOutput("voice")
-                        DispatchQueue.main.async { self.onAudio?(pcm) }
+                        turnHadAudio = true
+                        if mayspeak && !(stopping && saidOnce) {
+                            firstOutput("voice")
+                            DispatchQueue.main.async { self.onAudio?(pcm) }
+                        }
                     }
                 }
             }
             if let t = content["outputTranscription"] as? [String: Any], let text = t["text"] as? String, !text.isEmpty {
-                DispatchQueue.main.async { self.onSaid?(text) }
+                saidText += text
+                if mayspeakText { DispatchQueue.main.async { self.onSaid?(text) } }
             }
             if content["turnComplete"] as? Bool == true {
+                if !pendingCalls.isEmpty { DispatchQueue.main.async { self.flushCalls() } }
                 if !heardText.isEmpty { Trace.log("heard", ["text": heardText]) }
+                if !saidText.isEmpty { Trace.log(mayspeakText ? "said" : "said_muted", ["text": saidText]) }
+                // One spoken answer per request. Each tool result made the
+                // model talk again ("YouTube khol diya" four times), so after
+                // a spoken turn the next ones stay silent until the user
+                // speaks again or a new action starts.
+                if turnHadAudio { mayspeak = false; if stopping { saidOnce = true } }
+                mayspeakText = mayspeak
                 heardText = ""
+                saidText = ""
+                turnHadAudio = false
                 Trace.log("turn_done")
                 DispatchQueue.main.async { self.onTurnDone?() }
             }
@@ -187,18 +243,52 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
         if let call = e["toolCall"] as? [String: Any], let calls = call["functionCalls"] as? [[String: Any]] {
             firstOutput("tool")
             if !heardText.isEmpty { Trace.log("heard", ["text": heardText]); heardText = "" }
-            Task { await self.runTools(calls) }
+            mayspeak = true
+            mayspeakText = true
+            // Calls of one model turn arrive one message at a time. Collect
+            // them and answer once when the turn ends: every answer makes the
+            // model re-read the whole conversation (the main cost) and talk.
+            pendingCalls.append(contentsOf: calls)
+            flushTimer?.cancel()
+            let timer = DispatchWorkItem { [weak self] in self?.flushCalls() }
+            flushTimer = timer
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: timer)
         }
         if let cancel = e["toolCallCancellation"] { Trace.log("tool_cancelled", ["ids": "\(cancel)"]) }
     }
 
+    private func usage(_ u: [String: Any]) {
+        var row: [String: Any] = [:]
+        for k in ["promptTokenCount", "responseTokenCount", "totalTokenCount", "toolUsePromptTokenCount", "thoughtsTokenCount"] {
+            if let v = u[k] as? Int { row[k] = v }
+        }
+        for (field, prefix) in [("promptTokensDetails", "in_"), ("responseTokensDetails", "out_")] {
+            for d in (u[field] as? [[String: Any]]) ?? [] {
+                if let m = d["modality"] as? String, let c = d["tokenCount"] as? Int {
+                    row[prefix + m.lowercased()] = c
+                    tokens[prefix + m.lowercased(), default: 0] += c
+                }
+            }
+        }
+        if let total = u["totalTokenCount"] as? Int { tokens["total", default: 0] += total }
+        Trace.log("usage", row)
+    }
+
+    /// Set once stop_listening ran: nothing more is said or done.
+    private var stopping = false
+    private var saidOnce = false
+
     private func runTools(_ calls: [[String: Any]]) async {
+        if stopping { return }
         var responses: [[String: Any]] = []
-        for c in calls {
+        let lastLook = calls.lastIndex { ($0["name"] as? String) == "look" }
+        for (index, c) in calls.enumerated() {
             let name = c["name"] as? String ?? ""
+            if name == "look", let last = lastLook, index != last { continue }
             let args = c["args"] as? [String: Any] ?? [:]
             let id = c["id"] as? String ?? ""
             Trace.log("tool_call", ["name": name, "args": args])
+            if name == "stop_listening" { stopping = true }
             DispatchQueue.main.async { self.onTool?(name, args) }
             let started = Trace.now
             let r = await Tools.run(name, args)

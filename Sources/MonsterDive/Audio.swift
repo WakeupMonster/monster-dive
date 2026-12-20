@@ -20,11 +20,20 @@ final class Audio {
     private var lastPlayedAt = Date.distantPast
     var speaking: Bool { scheduled > 0 || Date().timeIntervalSince(lastPlayedAt) < 0.3 }
 
+    /// Echo cancellation failed once on these devices: don't try again
+    /// until the app restarts (each failed try costs about 0.35 s).
+    private static var voiceProcessingFails: Bool {
+        get { UserDefaults.standard.bool(forKey: "voiceProcessingFails") }
+        set { UserDefaults.standard.set(newValue, forKey: "voiceProcessingFails") }
+    }
+
     func start() throws {
         guard !running else { return }
+        if Audio.voiceProcessingFails { try startEngine(voiceProcessing: false); return }
         do {
             try startEngine(voiceProcessing: true)
         } catch {
+            Audio.voiceProcessingFails = true
             // Some microphone/speaker pairs (Bluetooth, aggregate or USB
             // devices) refuse voice processing: error -10875.
             Trace.log("audio_vp_failed", ["error": "\(error)"])

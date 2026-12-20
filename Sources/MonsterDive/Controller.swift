@@ -13,9 +13,18 @@ final class Controller: ObservableObject {
     @Published var level: Float = 0
     @Published var problem: String?
 
+    enum Mode: String { case pushToTalk, handsFree }
+
     private let audio = Audio()
     private var live: Live?
     private var idleTimer: Timer?
+    @Published var mode: Mode = .pushToTalk
+    /// Microphone audio goes to Gemini only while this is on: while ⌥Space
+    /// is held, or all the time in hands-free mode. Read on the audio thread.
+    nonisolated(unsafe) var micOpen = false
+    private var downAt = Date.distantPast
+    private var startedByPress = false
+    private var stopAfterTurn = false
 
     static let modelKey = "model", voiceKey = "voice", keyAccount = "GEMINI_API_KEY"
     static let defaultModel = "gemini-4-live", defaultVoice = "Kore"
@@ -25,7 +34,50 @@ final class Controller: ObservableObject {
 
     var on: Bool { phase != .off && phase != .error }
 
-    func toggle() { on ? stop() : start() }
+    /// Menu or pill click: hands-free on or off.
+    func toggle() {
+        if on { stop() } else { mode = .handsFree; micOpen = true; start() }
+    }
+
+    /// ⌥Space went down: start talking (connecting at the same time).
+    private var isDown = false
+
+    func hotDown(at time: Date = Date()) {
+        if isDown { return }  // key repeat
+        isDown = true
+        downAt = time
+        startedByPress = !on
+        if !on { mode = .pushToTalk; start() }
+        micOpen = true
+        if phase != .connecting { phase = .listening }
+        Trace.log("ptt_down", ["mode": mode.rawValue, "new_session": startedByPress])
+    }
+
+    /// ⌥Space came up. A short tap switches hands-free on (or off); a hold
+    /// is push-to-talk: the mic closes and the request is sent.
+    func hotUp(at time: Date = Date()) {
+        guard isDown else { return }
+        isDown = false
+        // Measured from when the keys really moved: starting the audio can
+        // hold the main thread, and a quick tap must never read as a hold.
+        let held = time.timeIntervalSince(downAt)
+        Trace.log("ptt_up", ["held_ms": Int(held * 1000), "mode": mode.rawValue])
+        if held < 0.35 {
+            if startedByPress || mode == .pushToTalk {
+                mode = .handsFree
+                micOpen = true
+                Trace.log("hands_free_on")
+            } else {
+                stop()
+            }
+            return
+        }
+        if mode == .handsFree { return }  // a long press while hands-free changes nothing
+        micOpen = false
+        live?.endAudio()
+        if phase == .listening { phase = .working; action = "Thinking…" }
+        bumpIdle()
+    }
 
     func start() {
         guard let key = Keychain.read(Self.keyAccount), !key.isEmpty else {
@@ -55,18 +107,35 @@ final class Controller: ObservableObject {
         l.onHeard = { [weak self] t in self?.heard = t; self?.said = ""; self?.bumpIdle() }
         l.onSaid = { [weak self] t in self?.said += t }
         l.onTool = { [weak self] name, args in
+            if name == "stop_listening" {
+                self?.micOpen = false
+                self?.stopAfterTurn = true
+                // Ends even if the model never finishes its goodbye.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+                    if self?.stopAfterTurn == true { self?.stop() }
+                }
+            }
             self?.phase = .working
             self?.action = Self.describe(name, args)
             self?.bumpIdle()
         }
         l.onTurnDone = { [weak self] in
             guard let self else { return }
+            if let t = self.live?.tokens, !t.isEmpty { Trace.log("session_tokens", t) }
+            if self.stopAfterTurn {
+                // Let the goodbye finish playing, then close everything.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in self?.stop() }
+                return
+            }
             self.phase = .listening
             self.action = ""
             self.heard = ""
         }
         l.onError = { [weak self] why in self?.show(problem: Self.friendly(why)) }
-        audio.onMic = { [weak l] pcm in l?.sendAudio(pcm) }
+        audio.onMic = { [weak self, weak l] pcm in
+            guard let self, self.micOpen else { return }
+            l?.sendAudio(pcm)
+        }
         audio.onLevel = { [weak self] v in DispatchQueue.main.async { self?.level = v } }
         do { try audio.start() } catch {
             show(problem: "Microphone unavailable: \(error.localizedDescription)")
@@ -77,6 +146,9 @@ final class Controller: ObservableObject {
 
     func stop(silent: Bool = false) {
         idleTimer?.invalidate()
+        micOpen = false
+        stopAfterTurn = false
+        if let t = live?.tokens, !t.isEmpty { Trace.log("session_total_tokens", t) }
         audio.stop()
         live?.close()
         live = nil
@@ -87,7 +159,7 @@ final class Controller: ObservableObject {
 
     /// Typed request (dev inbox or future text field).
     func typed(_ text: String) {
-        if !on { start() }
+        if !on { mode = .pushToTalk; micOpen = false; start() }
         heard = text
         Task {
             for _ in 0..<50 where live?.state != .ready { try? await Task.sleep(nanoseconds: 100_000_000) }
@@ -105,7 +177,9 @@ final class Controller: ObservableObject {
     /// The session closes itself after 3 quiet minutes, so the mic is never left open.
     private func bumpIdle() {
         idleTimer?.invalidate()
-        idleTimer = Timer.scheduledTimer(withTimeInterval: 180, repeats: false) { [weak self] _ in
+        // Push-to-talk sessions close sooner: a fresh session also starts
+        // with an empty context, which keeps every request cheap.
+        idleTimer = Timer.scheduledTimer(withTimeInterval: mode == .handsFree ? 180 : 45, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 Trace.log("idle_stop")
                 self?.stop()

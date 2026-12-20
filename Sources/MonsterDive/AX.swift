@@ -85,6 +85,9 @@ enum AX {
             ?? (attr(root, kAXMainWindowAttribute) as! AXUIElement?)
         guard let win = window else { return [] }
         let winFrame = frame(win) ?? .infinite
+        // Only what is on screen right now: rows scrolled out of view
+        // cost tokens and lead the model to click things it can't see.
+        let visible = Screen.bounds
         let deadline = Date().addingTimeInterval(budget)
         // Web page content first, the browser's own buttons and tabs after,
         // so "the first video" never matches a tab with the same title.
@@ -97,7 +100,7 @@ enum AX {
             let role = string(e, kAXRoleAttribute)
             let nowInPage = inPage || role == "AXWebArea"
             if actionable.contains(role), let f = frame(e), f.width > 2, f.height > 2,
-               f.intersects(winFrame) {
+               f.intersects(winFrame), f.intersects(visible) {
                 let l = label(e, role: role)
                 if !l.isEmpty || role == "AXTextField" || role == "AXSearchField" || role == "AXTextArea" {
                     let it = Item(element: e, role: role, label: String(l.prefix(80)), frame: f, inPage: nowInPage)
@@ -108,8 +111,16 @@ enum AX {
                 queue.append(contentsOf: kids.map { ($0, nowInPage) })
             }
         }
-        return page + chrome
+        // Plain text that only repeats a nearby link's name adds nothing.
+        let linkNames = Set(page.filter { $0.role != "AXStaticText" }.map { norm($0.label) })
+        page = page.filter { $0.role != "AXStaticText" || !linkNames.contains(norm($0.label)) }
+        return Array((page + chrome.prefix(page.isEmpty ? 60 : 10)).prefix(80))
     }
+
+    static let browsers: Set<String> = ["com.google.Chrome", "com.apple.Safari", "company.thebrowser.Browser",
+                                        "com.brave.Browser", "com.microsoft.edgemac", "org.mozilla.firefox",
+                                        "com.google.Chrome.canary", "com.vivaldi.Vivaldi", "com.operasoftware.Opera"]
+    static var frontIsBrowser: Bool { browsers.contains(frontApp()?.bundleIdentifier ?? "") }
 
     /// The text the model reads in `look`: one line per element, numbered.
     static func describe(_ items: [Item], screen: CGRect) -> String {

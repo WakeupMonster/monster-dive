@@ -14,9 +14,12 @@ struct PillView: View {
     var title: String {
         if let p = c.problem { return p }
         switch c.phase {
-        case .off: return "⌥Space to talk"
+        case .off: return "Hold ⌥Space to talk · tap for hands-free"
         case .connecting: return "Connecting…"
-        case .listening: return c.heard.isEmpty ? "Listening…" : c.heard
+        case .listening:
+            if !c.heard.isEmpty { return c.heard }
+            if c.mode == .handsFree { return "Listening… say “bas” or tap ⌥Space to stop" }
+            return c.micOpen ? "Listening… let go to send" : "Hold ⌥Space to talk"
         case .working: return c.action.isEmpty ? "Working…" : c.action
         case .speaking: return c.said.isEmpty ? "…" : c.said
         case .error: return c.problem ?? "Something went wrong"
