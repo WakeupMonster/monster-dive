@@ -12,6 +12,7 @@ Talk to your Mac in **Hindi, English or Hinglish**. Dive clicks, types, shops, s
 ![Windows](https://img.shields.io/badge/Windows-coming%20soon-FF6224?style=flat-square)
 ![Native Swift](https://img.shields.io/badge/native-Swift%20%2B%20SwiftUI-F05138?style=flat-square&logo=swift&logoColor=white)
 ![Gemini Live](https://img.shields.io/badge/voice-Gemini%20Live-4285F4?style=flat-square)
+[![MIT license](https://img.shields.io/badge/license-MIT-475569?style=flat-square)](LICENSE)
 
 <img src="docs/media/dashboard-home.png" width="840" alt="The Dive dashboard: What shall we do today, Sir? with a task box, mic button and quick ideas" />
 
@@ -122,6 +123,6 @@ defaults delete ai.wakeupmonster.dive devInbox             # turn it off again
 
 Follow the build on Instagram: [**@rajat.ships**](https://www.instagram.com/rajat.ships/)
 
-<sub>Iron and Doctor Doom are fan-made looks for personal use; they are not affiliated with or endorsed by Marvel.</sub>
+<sub>Code released under the [MIT License](LICENSE). Iron and Doctor Doom are fan-made looks for personal use; they are not affiliated with or endorsed by Marvel.</sub>
 
 </div>
