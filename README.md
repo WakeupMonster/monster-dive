@@ -33,9 +33,16 @@ Dive fills the cart (and stops: it never orders), copies the links, saves the Gm
 
 ## Download
 
-**Mac:** the signed `.dmg` comes with the first public release. Until then, [build it from source](#build-from-source) in two commands.
+[![Download Monster Dive for Mac](https://img.shields.io/badge/Download-Mac%20·%20Apple%20silicon%20%2B%20Intel-FF6224?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/WakeupMonster/monster-dive/releases/latest/download/Monster-Dive-Mac.dmg)
+![Windows](https://img.shields.io/badge/Windows-coming%20soon-2B1A14?style=for-the-badge&logo=windows&logoColor=white)
 
-**Windows:** coming soon. ⭐ Star the repo to hear when it lands.
+[All releases](https://github.com/WakeupMonster/monster-dive/releases) · macOS 14 Sonoma or newer · ⭐ Star the repo to hear when Windows lands
+
+**First open (one time):** the app is not notarized by Apple yet, so macOS stops it the first time.
+
+1. Open the `.dmg` and drag **Monster Dive** into **Applications**.
+2. Open it. When macOS says it can't check the app, click **Done**.
+3. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Monster Dive.
 
 ## Set up in 3 steps
 

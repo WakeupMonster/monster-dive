@@ -5,11 +5,17 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 VERSION="0.1.0"
-swift build -c release
+if [ "${UNIVERSAL:-0}" = "1" ]; then
+  swift build -c release --arch arm64 --arch x86_64
+  BIN=".build/apple/Products/Release/MonsterDive"
+else
+  swift build -c release
+  BIN=".build/release/MonsterDive"
+fi
 APP="build/Monster Dive.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp .build/release/MonsterDive "$APP/Contents/MacOS/MonsterDive"
+cp "$BIN" "$APP/Contents/MacOS/MonsterDive"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # Picture characters (optional): Resources/skins/<name>.png + .json
 if [ -d Resources/skins ]; then cp -R Resources/skins "$APP/Contents/Resources/skins"; fi
@@ -33,6 +39,7 @@ PLIST
 IDENTITY="${SIGN_IDENTITY:-Apple Development}"
 codesign --force --sign "$IDENTITY" --timestamp=none "$APP"
 codesign --verify "$APP"
+if [ "${NO_INSTALL:-0}" = "1" ]; then echo "Built $APP ($VERSION)"; exit 0; fi
 pkill -x MonsterDive 2>/dev/null || true
 sleep 0.5
 rm -rf "/Applications/Monster Dive.app"
