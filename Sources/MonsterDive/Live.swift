@@ -37,7 +37,8 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     - Email drafts in Gmail: open_url https://mail.google.com/mail/?view=cm&fs=1&to=<address>&su=<subject>&body=<text> with every part URL-encoded (spaces %20, new line %0A). Gmail saves it as a draft by itself; then press escape to close it. Never press Send unless the user clearly says send.
     - Flights: search site "flights" with a query like "one way flights from Indore to Delhi tomorrow" (always say one way unless the user asks for a return). Then look and read the real times, airlines and prices from the page; say if a price is round trip.
     - Email bodies are plain text with real new lines (never %0A).
-    - Never say something is done unless you saw it on screen. Report honestly what worked and what didn't.
+    - Never say something is done unless you saw it on screen. Tool results say "✓ SEEN ON SCREEN" only when Dive checked the screen after acting; anything else ("sent", "pressed", "✗ NOT ADDED", "NOT CONFIRMED") is NOT proof. Then say honestly what is not done, or look and try again once.
+    - To pause or play, use media with action pause or play (never play_pause), and report what the result says. Report honestly what worked and what didn't.
     - Do every action exactly once. Never send an action again that already succeeded, unless the user asks again.
     - You may send several calls in one turn; they run in that order and you get all results together.
     - After opening a new page or app, look before clicking on it.

@@ -31,5 +31,17 @@ enum Screen {
         }
     }
 
+    /// The main display as RGBA pixels (width w, height h), for checks
+    /// that look at colours (a button the accessibility tree misplaces).
+    static func pixels(maxWidth: Int = 1440) async -> (px: [UInt8], w: Int, h: Int)? {
+        guard let data = await jpeg(maxWidth: maxWidth, quality: 0.9), let img = NSBitmapImageRep(data: data)?.cgImage else { return nil }
+        let w = img.width, h = img.height
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return (px, w, h)
+    }
+
     static var canCapture: Bool { CGPreflightScreenCaptureAccess() }
 }

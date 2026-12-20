@@ -41,6 +41,116 @@ enum Macros {
 
     // MARK: - add_to_cart
 
+    struct Seen {
+        var items: [AX.Item]
+        var cardAdd: AX.Item?
+        var cardQtyItem: AX.Item?
+        var cardQty: Int? { cardQtyItem.flatMap { Int($0.label.trimmingCharacters(in: .whitespaces)) } }
+        /// pack rows of an open side panel ("200 ml", "1 L"): their height
+        /// on screen is right, their x is not (Chrome reports the panel where
+        /// it was before it slid in)
+        var panelRows: [AX.Item]
+        var panelOpen: Bool { !panelRows.isEmpty }
+    }
+
+    static let packPattern = #"^\d+(\.\d+)?\s*(ml|l|ltr|litre|g|gm|kg|units?|pcs|pieces|pack)$"#
+
+    /// Reads the screen: what the product's card shows (Add, or "− n +"),
+    /// and whether a pack-size side panel is open on the right.
+    static func see(card: CGRect) async -> Seen {
+        let items = await MainActorHop.run { AX.items(limit: 400, budget: 0.9) }
+        let page = items.filter(\.inPage)
+        func small(_ it: AX.Item) -> Int? {
+            let t = it.label.trimmingCharacters(in: .whitespaces)
+            guard let n = Int(t), n >= 1, n <= 50, it.frame.width < 60 else { return nil }
+            return n
+        }
+        let right = Screen.bounds.minX + Screen.bounds.width * 0.84
+        let rows = page.filter { it in
+            it.frame.minX > right && it.frame.minY > Screen.bounds.minY + Screen.bounds.height * 0.18
+                && it.label.lowercased().range(of: packPattern, options: .regularExpression) != nil
+        }.sorted { $0.center.y < $1.center.y }
+        let cardAdd = page.filter { card.contains($0.center) && isAdd($0) }.first
+        // the quantity is a number inside the pink "− n +" stepper; other
+        // numbers on the card (the "+ 🪙2" coins offer) are not
+        var cardQty: AX.Item? = nil
+        if cardAdd == nil {
+            // the stepper sits on the right half of the card's button row
+            let nums = page.filter { card.contains($0.center) && small($0) != nil && $0.center.x > card.minX + card.width * 0.45 }
+            cardQty = nums.max { $0.center.x < $1.center.x }
+        }
+        return Seen(items: items, cardAdd: cardAdd, cardQtyItem: cardQty, panelRows: rows)
+    }
+
+    static func isPink(_ px: [UInt8], _ i: Int) -> Bool {
+        let r = Int(px[i]), g = Int(px[i + 1]), b = Int(px[i + 2])
+        return r > 150 && g < 120 && b > 60 && r - g > 80
+    }
+
+    /// True when pink stepper pixels sit left and right of a point.
+    static func pinkAround(_ p: CGPoint, _ shot: (px: [UInt8], w: Int, h: Int)) -> Bool {
+        let b = Screen.bounds
+        let ix = Int((p.x - b.minX) / b.width * CGFloat(shot.w)), iy = Int((p.y - b.minY) / b.height * CGFloat(shot.h))
+        let reach = Int(CGFloat(shot.w) * 0.04)
+        var left = 0, right = 0
+        for yy in max(0, iy - 24)...min(shot.h - 1, iy + 24) {
+            for xx in max(0, ix - reach)...min(shot.w - 1, ix + reach) where isPink(shot.px, (yy * shot.w + xx) * 4) {
+                if xx < ix - 3 { left += 1 } else if xx > ix + 3 { right += 1 }
+            }
+        }
+        return left >= 3 && right >= 3
+    }
+
+    /// Finds the pink/red "Add" button on one row of the right side of the
+    /// screen by its colour, since the accessibility tree misplaces it.
+    static func addButtonOnRow(y: CGFloat) async -> CGPoint? {
+        guard let (px, w, h) = await Screen.pixels() else { return nil }
+        let b = Screen.bounds
+        let iy = Int((y - b.minY) / b.height * CGFloat(h))
+        var xs: [Int] = []
+        for yy in max(0, iy - 12)...min(h - 1, iy + 12) {
+            for xx in Int(Double(w) * 0.72)..<w {
+                let i = (yy * w + xx) * 4
+                let r = Int(px[i]), g = Int(px[i + 1]), bl = Int(px[i + 2])
+                if r > 150 && g < 120 && bl > 60 && r - g > 80 { xs.append(xx) }
+            }
+        }
+        guard xs.count >= 8 else { return nil }
+        xs.sort()
+        let mid = xs[xs.count / 2]
+        return CGPoint(x: b.minX + CGFloat(mid) / CGFloat(w) * b.width, y: y)
+    }
+
+    /// Closes a side panel: Escape, and if it is still there, a click on
+    /// the dimmed left margin (outside every product card).
+    static func closePanel(card: CGRect) async {
+        _ = Input.press("escape")
+        try? await Task.sleep(nanoseconds: 600_000_000)
+        if await see(card: card).panelOpen {
+            let off = CGPoint(x: Screen.bounds.minX + Screen.bounds.width * 0.05, y: Screen.bounds.minY + Screen.bounds.height * 0.6)
+            await MainActorHop.run { Input.click(off) }
+            try? await Task.sleep(nanoseconds: 700_000_000)
+        }
+    }
+
+    static func firstInt(_ s: String) -> Int {
+        Int(s.components(separatedBy: CharacterSet.decimalDigits.inverted).first { !$0.isEmpty } ?? "") ?? 0
+    }
+
+    static func rowText(_ items: [AX.Item], _ a: AX.Item) -> String {
+        items.filter { abs($0.center.y - a.center.y) < 24 && $0.center.x < a.center.x && !isAdd($0) }
+            .map(\.label).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+    }
+
+    static func packSize(_ items: [AX.Item], _ a: AX.Item) -> Int? {
+        let t = rowText(items, a).lowercased()
+        // "6 Units", "12 units", "500 ml": the number before units / pcs / ml / g
+        if let r = t.range(of: #"(\d+)\s*(units?|pcs|pieces|ml|g|kg|l)\b"#, options: .regularExpression) {
+            return Int(t[r].components(separatedBy: CharacterSet.decimalDigits.inverted).first { !$0.isEmpty } ?? "")
+        }
+        return nil
+    }
+
     static let stores: [String: String] = [
         "flipkart minutes": "https://www.flipkart.com/search?q=%@&marketplace=HYPERLOCAL",
         "minutes": "https://www.flipkart.com/search?q=%@&marketplace=HYPERLOCAL",
@@ -82,8 +192,13 @@ enum Macros {
             let page = await settle(timeout: 6) { it in
                 it.inPage && it.role == "AXLink" && !want.filter(Set(words(it.label)).contains).isEmpty
             }
-            let before = cartCount(page)
             // products: page links whose name shares words with the request
+            // The shop draws every card with "Add" first and switches the ones
+            // already in the cart to "− 1 +" a moment later. Acting before
+            // that once clicked "−" and removed an item. So wait for the cart
+            // badge, then for the page to stop changing.
+            _ = await settle(timeout: 3) { cartCount([$0]) != nil }
+            try? await Task.sleep(nanoseconds: 900_000_000)
             let products = page.filter { $0.inPage && $0.role == "AXLink" }
                 .map { ($0, want.filter(Set(words($0.label)).contains).count) }
                 .filter { $0.1 > 0 }
@@ -101,73 +216,131 @@ enum Macros {
             guard let best else { report.append("\(query): not available on \(store) (no matching product)"); continue }
             let add = adds.min { distance($0, to: best) < distance($1, to: best) }!
             let name = best.label
-            // Its own Add must be in its column: a product already in the
-            // cart shows "− 1 +" instead, and the nearest Add then belongs to
-            // a different product.
-            if add.frame.midX < best.frame.minX - 50 || add.frame.midX > best.frame.maxX + 90 {
-                report.append("\(query): \"\(name.prefix(50))\" is already in the cart (no Add on its card); left as is"); continue
-            }
-            if distance(add, to: best) > 600 {
-                report.append("\(query): not found (\"\(best.label.prefix(40))\" has no Add nearby)"); continue
-            }
-            // A real click: Flipkart accepted the accessibility press and
-            // ignored it, so nothing reached the cart.
-            let pre = await MainActorHop.run { AX.items(limit: 400, budget: 0.8) }
-            let preAdds = pre.filter(isAdd)
-            let countBefore = cartCount(pre) ?? before
-            await MainActorHop.run { AX.show(add.center, "Add"); Input.click(add.center) }
-            try? await Task.sleep(nanoseconds: 900_000_000)
-            // "Add ⌄" opens a pack-size chooser (6 or 12 units...): new Add
-            // buttons appear. Pick the pack closest to the number asked for,
-            // or the first (smallest) one.
+            // See → act → see again. Nothing is reported as added unless the
+            // product's own card shows "− n +" on screen afterwards.
+            let asked = Int(query.components(separatedBy: CharacterSet.decimalDigits.inverted).first { !$0.isEmpty } ?? "")
+            // the product's card: its column (about 15% of the screen wide), from its name down
+            let colW = max(best.frame.width + 20, Screen.bounds.width * 0.15)
+            let card = CGRect(x: best.frame.minX - 15, y: best.frame.maxY - 10, width: colW, height: 110)
+            _ = add
+            var steps: [String] = []
+            var qtyOnCard: Int? = nil
             var chosen = ""
-            let shown = await MainActorHop.run { AX.items(limit: 400, budget: 0.8) }
-            let fresh = shown.filter { it in
-                isAdd(it) && !preAdds.contains { abs($0.center.x - it.center.x) < 14 && abs($0.center.y - it.center.y) < 14 }
-                    && abs(it.center.x - add.center.x) > 150   // the chooser opens beside the grid
-                    && it.frame.minX > Screen.bounds.minX + Screen.bounds.width * 0.66   // in the side panel, not the suggestions row
+            var cardPresses = 0, closeTries = 0
+            var pressedInPanel = false
+            // the size the card shows ("1 L ⌄") is the one to pick in the panel
+            let cardSize = page.filter { $0.inPage && abs($0.center.x - best.center.x) < colW
+                && $0.frame.maxY <= best.frame.minY + 4 && $0.frame.minY > best.frame.minY - 40
+                && $0.label.lowercased().range(of: packPattern, options: .regularExpression) != nil }.first?.label
+            Trace.log("cart_card", ["query": query, "product": name, "rect": "\(Int(card.minX)),\(Int(card.minY)) \(Int(card.width))x\(Int(card.height))"])
+            for _ in 0..<7 {
+                let st = await see(card: card)
+                Trace.log("cart_see", ["add": st.cardAdd.map { "\(Int($0.center.x)),\(Int($0.center.y))" } ?? "-",
+                                       "qty": st.cardQty ?? 0,
+                                       "nums": st.items.filter { $0.inPage && card.contains($0.center) && Int($0.label) != nil }.map { "\($0.label)@\(Int($0.center.x)),\(Int($0.center.y))" }.joined(separator: " "),
+                                       "panel": st.panelRows.map(\.label).joined(separator: "/")])
+                if st.panelOpen {
+                    if pressedInPanel {
+                        // already picked a pack for this Add: only close it
+                        await closePanel(card: card); if closeTries >= 2 { break }; closeTries += 1; continue
+                    }
+                    var row = st.panelRows[0]
+                    if let n = asked {
+                        row = st.panelRows.min { abs(firstInt($0.label) - n) < abs(firstInt($1.label) - n) } ?? row
+                    } else if let cs = cardSize, let m = st.panelRows.first(where: { AX.norm($0.label) == AX.norm(cs) }) {
+                        row = m
+                    }
+                    chosen = row.label
+                    guard let p = await addButtonOnRow(y: row.center.y) else {
+                        steps.append("panel open but its Add for \(row.label) not found on screen")
+                        _ = Input.press("escape"); try? await Task.sleep(nanoseconds: 500_000_000); break
+                    }
+                    steps.append("picked \(row.label) in the side panel")
+                    pressedInPanel = true
+                    await MainActorHop.run { AX.show(p, "Add"); Input.click(p) }
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    await closePanel(card: card)   // then check the card itself
+                    continue
+                }
+                if let q = st.cardQty { qtyOnCard = q; break }
+                guard let a = st.cardAdd, cardPresses < 2 else { break }
+                // look once more right before pressing: same Add, same place,
+                // and no number beside it (a "− n +" there means: in the cart)
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                let again = await see(card: card)
+                let numberNear = again.items.contains { $0.inPage && Int($0.label.trimmingCharacters(in: .whitespaces)) != nil
+                    && abs($0.center.y - a.center.y) < 45 && abs($0.center.x - a.center.x) < 70 && $0.frame.width < 60 }
+                guard let a2 = again.cardAdd, hypot(a2.center.x - a.center.x, a2.center.y - a.center.y) < 6, !numberNear, !again.panelOpen else {
+                    steps.append("waited: the card changed"); continue
+                }
+                cardPresses += 1; pressedInPanel = false
+                steps.append("pressed Add")
+                await MainActorHop.run { AX.show(a.center, "Add"); Input.click(a.center) }
+                try? await Task.sleep(nanoseconds: 1_100_000_000)
             }
-            if !fresh.isEmpty {
-                let asked = Int(query.components(separatedBy: CharacterSet.decimalDigits.inverted).first { !$0.isEmpty } ?? "")
-                func rowText(_ a: AX.Item) -> String {
-                    shown.filter { abs($0.center.y - a.center.y) < 24 && $0.center.x < a.center.x && !isAdd($0) }.map(\.label).joined(separator: " ")
+            // more packets: press + and check the number really went up
+            if var q = qtyOnCard, qty > q {
+                for _ in q..<qty {
+                    let st = await see(card: card)
+                    guard let num = st.cardQtyItem else { break }
+                    let plus = st.items.filter { card.contains($0.center) && isPlus($0) }.first?.center
+                        ?? CGPoint(x: num.frame.maxX + max(14, num.frame.height * 1.2), y: num.center.y)
+                    await MainActorHop.run { AX.show(plus, "+"); Input.click(plus) }
+                    try? await Task.sleep(nanoseconds: 900_000_000)
+                    if await see(card: card).panelOpen { await closePanel(card: card) }
+                    // look again a moment later: a shop can show 2, then put it
+                    // back to 1 (a limit per customer), and the page may jump
+                    try? await Task.sleep(nanoseconds: 1_600_000_000)
+                    var after = await see(card: card)
+                    if after.cardQtyItem == nil {
+                        await MainActorHop.run { Input.scroll(lines: -60) }
+                        try? await Task.sleep(nanoseconds: 800_000_000)
+                        after = await see(card: card)
+                    }
+                    guard let n = after.cardQty, n > q else {
+                        steps.append("pressed + but the shop kept it at \(after.cardQty ?? q) (probably a limit per order)"); break
+                    }
+                    q = n
                 }
-                func packSize(_ a: AX.Item) -> Int? {
-                    Int(rowText(a).components(separatedBy: CharacterSet.decimalDigits.inverted).first { !$0.isEmpty } ?? "")
-                }
-                var pick = fresh.sorted { $0.center.y < $1.center.y }[0]
-                if let n = asked {
-                    pick = fresh.min { abs((packSize($0) ?? 0) - n) < abs((packSize($1) ?? 0) - n) } ?? pick
-                }
-                chosen = rowText(pick).trimmingCharacters(in: .whitespaces)
-                await MainActorHop.run { AX.show(pick.center, "Add"); Input.click(pick.center) }
-                try? await Task.sleep(nanoseconds: 700_000_000)
-                _ = Input.press("escape")   // close the chooser
-                try? await Task.sleep(nanoseconds: 300_000_000)
+                qtyOnCard = q
             }
-            var added = 1
-            if qty > 1 {
-                // After Add the button turns into "− 1 +". Its + often has no
-                // name, so press the right end of that control.
-                let after = await MainActorHop.run { AX.items(limit: 400, budget: 0.8) }
-                let labelled = after.filter { $0.inPage && isPlus($0) }
-                    .min { hypot($0.center.x - add.center.x, $0.center.y - add.center.y) < hypot($1.center.x - add.center.x, $1.center.y - add.center.y) }
-                let plusPoint: CGPoint = {
-                    if let p = labelled, hypot(p.center.x - add.center.x, p.center.y - add.center.y) < 120 { return p.center }
-                    return CGPoint(x: add.frame.maxX - max(6, add.frame.height * 0.35), y: add.center.y)
-                }()
-                for _ in 1..<qty {
-                    let c0 = await MainActorHop.run { cartCount(AX.items(limit: 200, budget: 0.4)) }
-                    await MainActorHop.run { AX.show(plusPoint, "+"); Input.click(plusPoint) }
-                    try? await Task.sleep(nanoseconds: 650_000_000)
-                    let c1 = await MainActorHop.run { cartCount(AX.items(limit: 200, budget: 0.4)) }
-                    if let a = c0, let b = c1, b > a { added += 1 } else { break }   // + did nothing: stop
+            // let the shop save the change before leaving the page (leaving at
+            // once lost a "+" press: the card said 2, the cart kept 1)
+            if !steps.isEmpty || qty > 1 { try? await Task.sleep(nanoseconds: 1_600_000_000) }
+            let what = "\"\(name.prefix(50))\"" + (chosen.isEmpty ? "" : " [\(chosen.prefix(24))]")
+            if let q = qtyOnCard {
+                report.append("\(query): ✓ SEEN ON SCREEN: \(what) shows quantity \(q) in the cart" + (q < qty ? " (asked \(qty): \(steps.last ?? "could not add more"))" : ""))
+            } else {
+                report.append("\(query): ✗ NOT ADDED: \(what) still shows Add after trying (\(steps.joined(separator: ", ")))")
+            }
+            Trace.log("cart_item", ["query": query, "qty": qtyOnCard ?? 0, "steps": steps.joined(separator: "; ")])
+        }
+        // Final proof: read the cart page itself.
+        if store.lowercased().contains("minutes") {
+            var cart = await readPage(url: "https://www.flipkart.com/viewcart?marketplace=HYPERLOCAL", wait: 5)
+            // the list runs below the screen: scroll and read the rest too
+            await MainActorHop.run { Input.scroll(lines: 12) }
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            cart += " | " + (await readPage(url: nil))
+            await MainActorHop.run { Input.scroll(lines: -40) }
+            let lines = cart.components(separatedBy: " | ")
+            let start = lines.firstIndex { $0.lowercased().hasPrefix("your cart") } ?? 0
+            let end = lines.firstIndex { $0.lowercased().contains("continue shopping") } ?? min(lines.count, start + 60)
+            // each item with the quantity shown beside it (the number right after its details)
+            let skip = ["xtrasaver", "or pay", "drag_icon", "side_popup", "place order", "view price details", "you will save"]
+            var body: [String] = []
+            var seenNames = Set<String>()
+            for l in lines[start..<max(start, end)] {
+                let t = l.trimmingCharacters(in: .whitespaces)
+                if t.hasPrefix("₹") || skip.contains(where: { t.lowercased().hasPrefix($0) }) { continue }
+                if let n = Int(t) { if n < 50, let last = body.last, !last.contains(" ×") { body[body.count - 1] += " ×\(n)" }; continue }
+                if t.count > 2 {
+                    if seenNames.contains(t) && t.count > 12 { body.append("·dup"); continue }   // read twice across the scroll
+                    seenNames.insert(t); body.append(t)
                 }
             }
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            let now = await MainActorHop.run { cartCount(AX.items(limit: 200, budget: 0.5)) }
-            let check = (countBefore != nil && now != nil) ? (now! > countBefore! ? " ✓ (cart \(countBefore!)→\(now!))" : " ✗ NOT in cart (cart stayed \(now!))") : ""
-            report.append("\(query): added \(added) × \"\(name.prefix(60))\"" + (chosen.isEmpty ? "" : " [\(chosen.prefix(30))]") + check)
+            body.removeAll { $0 == "·dup" }
+            report.append("CART PAGE NOW SHOWS: " + body.prefix(50).joined(separator: ", ") + " (nothing ordered)")
         }
         return report.joined(separator: "\n")
     }
@@ -200,10 +373,31 @@ enum Macros {
         let body = body.replacingOccurrences(of: "{clipboard}", with: clip)
             .replacingOccurrences(of: "%0A", with: "\n").replacingOccurrences(of: "%0a", with: "\n")
         let url = "https://mail.google.com/mail/?view=cm&fs=1&to=\(enc(to))&su=\(enc(subject))&body=\(enc(body))"
-        _ = await Apps.openURL(url, browser: "Google Chrome")
+        // a new tab in the window that is in front, where Dive is looking
+        // (opening the link the usual way put it in another Chrome window)
+        if AX.frontIsBrowser {
+            _ = Input.press("cmd+t"); usleep(350_000)
+            Input.type(url); usleep(40_000); _ = Input.press("return")
+        } else {
+            _ = await Apps.openURL(url, browser: "Google Chrome")
+        }
         Tools.lastNavigation = Date()
-        _ = await settle(timeout: 6) { AX.norm($0.label) == "send" || AX.norm($0.label).hasPrefix("send ") }
-        return "draft open in Gmail to \(to), subject \"\(subject)\" (Gmail saves it as a draft; not sent)"
+        let page = await settle(timeout: 8) { AX.norm($0.label) == "send" || AX.norm($0.label).hasPrefix("send ") }
+        // Gmail does not save a draft opened from a link until something is
+        // typed in it: put the cursor in the message, type a space and take
+        // it away, then wait for Gmail's own "Draft saved".
+        guard let bodyField = page.first(where: { $0.inPage && ($0.role == "AXTextArea" || AX.norm($0.label).contains("message body")) }) else {
+            return "✗ NOT CONFIRMED: Gmail compose opened but its message box was not found, so the draft may not be saved (not sent)"
+        }
+        await MainActorHop.run { AX.show(bodyField.center, "message"); Input.click(CGPoint(x: bodyField.frame.minX + 30, y: bodyField.frame.maxY - 12)) }
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        _ = Input.press("cmd+down")   // end of the message: nothing gets typed in the middle
+        Input.type(" "); usleep(150_000); _ = Input.press("delete")
+        let saved = await settle(timeout: 8) { let l = AX.norm($0.label); return l == "draft saved" || l == "saved" || l.hasPrefix("draft saved") }
+        if saved.contains(where: { let l = AX.norm($0.label); return l == "draft saved" || l == "saved" || l.hasPrefix("draft saved") }) {
+            return "✓ SEEN ON SCREEN: Gmail shows \"Draft saved\" for the mail to \(to), subject \"\(subject)\" (not sent)"
+        }
+        return "✗ NOT CONFIRMED: the draft to \(to) is open in Gmail but Gmail did not show \"Draft saved\" (not sent)"
     }
 
     // MARK: - read_page

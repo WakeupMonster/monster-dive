@@ -111,6 +111,24 @@ enum AX {
         return nil
     }
 
+    /// When the hit test can't be used (another app covers the window):
+    /// the page whose title is the window's title, i.e. the active tab.
+    static func titledWebArea(in win: AXUIElement) -> AXUIElement? {
+        let wt = string(win, kAXTitleAttribute)
+        guard !wt.isEmpty else { return nil }
+        var level: [AXUIElement] = [win], found: [AXUIElement] = []
+        for _ in 0..<9 {
+            var next: [AXUIElement] = []
+            for e in level {
+                if string(e, kAXRoleAttribute) == "AXWebArea" { found.append(e); continue }
+                if let kids = attr(e, kAXChildrenAttribute) as? [AXUIElement] { next.append(contentsOf: kids) }
+            }
+            if next.isEmpty { break }
+            level = next
+        }
+        return found.first { let t = string($0, kAXTitleAttribute); return !t.isEmpty && wt.hasPrefix(t) }
+    }
+
     static func items(limit: Int = 400, budget: TimeInterval = 1.0) -> [Item] {
         guard let app = frontApp() else { return [] }
         let root = AXUIElementCreateApplication(app.processIdentifier)
@@ -131,7 +149,7 @@ enum AX {
         // and tabs come first in the tree, and on a big page the time ran
         // out before any product or Add button was reached.
         var queue: [(AXUIElement, Bool)] = [(win, false)]
-        if let web = visibleWebArea(app: root, window: winFrame) ?? webArea(in: win) { queue = [(web, true), (win, false)] }
+        if let web = visibleWebArea(app: root, window: winFrame) ?? titledWebArea(in: win) ?? webArea(in: win) { queue = [(web, true), (win, false)] }
         var seen = Set<UInt>()
         var visited = 0
         while !queue.isEmpty, page.count + chrome.count < limit, Date() < deadline, visited < 6000 {

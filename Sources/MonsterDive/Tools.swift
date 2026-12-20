@@ -51,8 +51,8 @@ enum Tools {
          "description": "Get the real web addresses of the links visible on the page, top to bottom, and copy them to the clipboard. Optional contains filters them, e.g. \"/reel/\" for Instagram reels, \"/watch\" for YouTube videos. Use it to copy or share links.",
          "parametersJsonSchema": obj(["contains": str], required: [])],
         ["name": "media",
-         "description": "Control what is playing (YouTube in any browser, Spotify, Music...) like the keyboard's media keys, whatever window has focus: play_pause, next, previous, mute, volume_up, volume_down. Always use this to pause, play or skip a video or song.",
-         "parametersJsonSchema": obj(["action": ["type": "string", "enum": ["play_pause", "next", "previous", "mute", "volume_up", "volume_down"]]], required: ["action"])],
+         "description": "Control what is playing (YouTube in any browser, Spotify, Music...) like the keyboard's media keys, whatever window has focus: pause, play, play_pause, next, previous, mute, volume_up, volume_down. Always use this to pause, play or skip a video or song. Use pause / play (not play_pause) when the user says which: Dive then watches the screen and reports whether the video really stopped or started.",
+         "parametersJsonSchema": obj(["action": ["type": "string", "enum": ["pause", "play", "play_pause", "next", "previous", "mute", "volume_up", "volume_down"]]], required: ["action"])],
         ["name": "scroll",
          "description": "Scroll the front window. direction up or down, amount in screens (default 1).",
          "parametersJsonSchema": obj(["direction": str, "amount": ["type": "number"]], required: ["direction"])],
@@ -144,8 +144,10 @@ enum Tools {
             if ls.isEmpty { return Result(text: "no matching links visible; scroll or open the right page first") }
             return Result(text: "Copied to the clipboard:\n" + ls.prefix(30).enumerated().map { "\($0.offset + 1). \($0.element.1)  (\($0.element.0.prefix(50)))" }.joined(separator: "\n"))
         case "media":
-            if let err = Input.media(s("action")) { return Result(text: "error: \(err)") }
-            return Result(text: "sent \(s("action")) to what is playing")
+            let act = s("action")
+            if act == "pause" || act == "play" { return Result(text: await Motion.mediaVerified(play: act == "play")) }
+            if let err = Input.media(act) { return Result(text: "error: \(err)") }
+            return Result(text: "sent \(act) to what is playing")
         case "press_keys":
             if let err = Input.press(s("keys")) { return Result(text: "error: \(err)") }
             return Result(text: "pressed \(s("keys"))")
