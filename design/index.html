@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dive design plan</title>
-<meta name="claude:search" content="A design plan for a Mac voice assistant called Dive that clicks and types for you. It shows a live mock-up of the floating status pill in each state, the new cursor with its dive arc and click ripple, twelve realistic animated app icon options with a small-size test, and the cost per task measured from real runs. Dark ink and orange on white, like a product spec sheet.">
+<meta name="claude:search" content="A design plan for a Mac voice assistant called Dive that clicks and types for you. It shows a live mock-up of the floating status pill in each state, the new cursor with its dive arc and click ripple, twelve realistic animated app icon options with a small-size test, a retro CRT brand system with a pixel cursor, and the cost per task measured from real runs. Dark ink and orange on white, like a product spec sheet.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&family=Pixelify+Sans:wght@400;600&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f0d0c);--ink:light-dark(#16110e,#f4efe9);--soft:light-dark(#5c524b,#b3a79d);--line:light-dark(#e7e1db,#2b2420);--panel:light-dark(#f6f3f0,#1a1613);--or:#ff6224;--or2:light-dark(#d9480f,#ff7a40)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -109,6 +109,30 @@ table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;p
 .sizes .mb{background:#1d1d1f;border-radius:6px;padding:4px 7px;display:flex;align-items:center}
 .sizes b{width:100%;font-family:"Inter Tight";font-size:15px}
 @media(prefers-reduced-motion:reduce){.ic *{animation:none!important}.ic img{transition:none}}
+
+.b3{background:#16110e;color:#f4efe9}.b3 p,.b3 li{color:#d8cfc7}.b3 h2,.b3 h3{color:#fff}
+.sys{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin:18px 0}
+.cell{background:#221a16;border-radius:18px;padding:16px}
+.cell ul{padding-left:1.1em;margin:.3em 0}
+.mbar{display:flex;gap:14px;align-items:center;justify-content:flex-end;background:#2b2b2e;border-radius:8px;padding:6px 12px;font-size:13px;color:#ddd;margin:6px 0}
+.mbar.act{background:#232326}
+.px svg{display:block;shape-rendering:crispEdges}
+.px.glow svg{filter:drop-shadow(0 0 3px rgba(255,98,36,.9))}
+.stagex{position:relative;height:150px;border-radius:12px;background:#f4f1ec;overflow:hidden}
+.tgt{position:absolute;right:16%;bottom:22%;background:#cc0000;color:#fff;font:600 14px Inter;padding:8px 14px;border-radius:999px}
+.stagex .cur{position:absolute;left:8%;top:12%;transition:none;filter:drop-shadow(0 0 4px rgba(255,98,36,.7))}
+.stagex .trail{position:absolute;width:6px;height:6px;background:#ff6224;opacity:.5}
+.stagex .burst{position:absolute;width:12px;height:12px;border:3px solid #ff6224;transform:translate(-50%,-50%);opacity:0}
+.crtpill{display:flex;align-items:center;gap:12px;background:#0d0a08;border-radius:999px;padding:10px 16px;color:#fff;position:relative;overflow:hidden;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08),0 8px 24px rgba(0,0,0,.4)}
+.crtpill::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.035) 0 1px,transparent 1px 3px);pointer-events:none}
+.crtpill b{display:block;font:600 14px "Inter Tight",Inter}.crtpill span{font-size:12px;color:#c9beb4}
+.pbars{display:flex;gap:3px;align-items:flex-end;height:20px}
+.pbars i{width:4px;background:#ff6224;box-shadow:0 0 6px rgba(255,98,36,.8);display:block;animation:pb 0.9s steps(4) infinite}
+.pbars i:nth-child(2){animation-delay:.15s}.pbars i:nth-child(3){animation-delay:.3s}.pbars i:nth-child(4){animation-delay:.45s}.pbars i:nth-child(5){animation-delay:.6s}
+@keyframes pb{0%,100%{height:20%}50%{height:100%}}
+.word{font:400 56px/1 "Pixelify Sans","VT323",ui-monospace,monospace;color:#ff6224;text-shadow:0 0 12px rgba(255,98,36,.6);letter-spacing:.06em;margin:10px 0}
+.blink{animation:bl 1s steps(1) infinite}@keyframes bl{50%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.pbars i,.blink{animation:none}}
 @media(prefers-reduced-motion:reduce){.wave i,.ring{animation:none}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -118,11 +142,11 @@ table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;p
 <h1>Dive: one quiet pill, one fast cursor</h1>
 <p class="lede">The plan for Monster Dive's look, for your OK before I build it. The app becomes simply <b>Dive</b> on screen. It drops the monster and gets a calm dark pill with a live waveform, plus its own orange cursor that arcs to its target and ripples where it clicks. Nothing changes until you approve.</p>
 <div class="ask">
- <div><b>Pick an icon</b>From the 12 realistic icons below. My pick is A1, the Liquid Glass arc.</div>
+ <div><b>Icon: B3 Retro CRT</b>Your pick. See below how it works as icon, menu bar, cursor and pill.</div>
  <div><b>Approve the pill and cursor</b>Try every state in the mock-up below.</div>
  <div><b>Name on screen</b>"Dive", with Monster Dive kept as the full app name?</div>
 </div>
-<nav class="scroll" style="margin-top:22px"><a href="#look">The new look</a><a href="#logo">Icon options</a><a href="#changes">What changes</a><a href="#cost">Cost per task</a><a href="#control">Talking and stopping</a><a href="#refs">Research</a></nav>
+<nav class="scroll" style="margin-top:22px"><a href="#look">The new look</a><a href="#logo">Icon options</a><a href="#b3">B3 system</a><a href="#changes">What changes</a><a href="#cost">Cost per task</a><a href="#control">Talking and stopping</a><a href="#refs">Research</a></nav>
 
 <div class="stage" id="look" aria-label="Mock-up of the Dive pill and cursor over a browser window">
  <div class="menubar"><b></b><b>Chrome</b><span>File</span><span>Edit</span><span>View</span><div class="mk"><span id="mbicon"></span><span>Sun 20 Dec 10:40</span></div></div>
@@ -157,6 +181,21 @@ table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;p
  <p>After you pick, I'll rebuild the chosen one as layered artwork in Apple's Icon Composer (light, dark and tinted versions) and use its shape for the menu bar icon and the cursor's flight.</p>
 </div>
 <details style="margin-top:18px"><summary>Round 1 (flat marks, replaced)</summary><img src="logo-board-v1.jpg" alt="Round 1 board of nine flat logo marks" style="max-width:640px;width:100%;border-radius:12px;margin-top:10px"></details>
+</div></section>
+
+<section class="band b3" id="b3"><div class="wrap">
+<h2>B3 as a system: the TV is the icon, the pixel cursor is everything else</h2>
+<p>The CRT appears in one place only: the app icon in the Dock and Launchpad. Everywhere else, the orange pixel arrow that lives on its screen steps out and becomes the brand. A pixel arrow is drawn on an exact grid, so it stays perfectly sharp at 16 px, where glass or 3D icons turn to mush.</p>
+<div class="sys">
+ <div class="cell"><h3>1 · App icon</h3><img src="icons/B3.jpg" alt="Retro CRT app icon" width="150" height="150" style="border-radius:24%"><p>The full CRT render, rebuilt in Icon Composer with light and dark versions. Only in the Dock.</p></div>
+ <div class="cell"><h3>2 · Menu bar</h3><div class="mbar"><span>Wi-Fi</span><span class="px" data-px="16" data-c="#fff" data-o="none"></span><span>10:40</span></div><div class="mbar act"><span>Wi-Fi</span><span class="px glow" data-px="16" data-c="#ff6224" data-o="none"></span><span>10:40</span></div><p>Just the pixel arrow, 16 px, pixel-perfect. White when idle, orange with a soft phosphor glow while it listens or works.</p></div>
+ <div class="cell"><h3>3 · Its own cursor</h3><div class="stagex" id="cstage"><div class="tgt">Subscribe</div></div><p>An orange pixel arrow with an ink outline and a faint glow. It jumps to the target in pixel steps with a short trail, then fires a square, pixelated click ripple. Your own pointer stays white, so the two never get confused.</p></div>
+ <div class="cell"><h3>4 · The pill</h3><div class="crtpill"><span class="px" data-px="20" data-c="#ff6224" data-o="#000"></span><div class="pbars"><i></i><i></i><i></i><i></i><i></i></div><div><b>Listening…</b><span>“YouTube pe rajat dot ships…”</span></div></div><p>Like a small CRT screen: near-black glass, very faint scanlines, orange phosphor waveform in pixel blocks. The text stays in a clean modern font, so it's easy to read.</p></div>
+ <div class="cell"><h3>5 · Wordmark</h3><div class="word">DIVE<span class="blink">▌</span></div><p>"DIVE" in a bitmap-style font with a blinking block cursor. Used on the website and the About screen, never inside the app's UI.</p></div>
+ <div class="cell"><h3>6 · Small touches</h3><ul><li>Thinking: the block cursor blinks.</li><li>Start: a tiny CRT power-on flash in the pill.</li><li>Sounds: a soft relay click on start and finish, can be turned off.</li></ul></div>
+</div>
+<p><b>Why it works:</b> no other AI app looks like this. ChatGPT, Claude and Gemini are all smooth and glossy. A retro computer says "it uses your computer for you" at a glance, and it fits Wakeup Monster's playful side without a mascot.</p>
+<p><b>What I'd change in the render:</b> make the screen bezel thinner so the cursor is bigger and reads at Dock size, use cleaner cream plastic with less wear, and draw the cursor on the screen in the exact same pixel shape as the menu bar and on-screen cursor, so all three match.</p>
 </div></section>
 
 <section class="band" id="changes"><div class="wrap">
@@ -283,6 +322,28 @@ let k=0;const all=[...document.querySelectorAll('.ic')];
 if(!matchMedia('(prefers-reduced-motion: reduce)').matches)setInterval(()=>{play(all[k%all.length]);k++},1300);
 const top4=[['A1','Liquid Glass arc'],['A5','Obsidian comet'],['B1','Kingfisher'],['A2','Molten orb']];
 document.getElementById('sizes').innerHTML=top4.map(([id,n])=>`<div><b>${id} · ${n}</b><img src="icons/${id}.jpg" width="128" height="128" alt="${id} at 128 px"><img src="icons/${id}.jpg" width="64" height="64" alt="${id} at 64 px"><img src="icons/${id}.jpg" width="32" height="32" alt="${id} at 32 px"><span class="mb"><img src="icons/${id}.jpg" width="16" height="16" alt="${id} at 16 px" style="border-radius:4px"></span></div>`).join('');
+
+
+// Pixel arrow (classic 1-bit pointer, 11 x 17), drawn on an exact grid.
+const ARROW=["X..........","XX.........","XOX........","XOOX.......","XOOOX......","XOOOOX.....","XOOOOOX....","XOOOOOOX...","XOOOOOOOX..","XOOOOOOOOX.","XOOOOOXXXXX","XOOXOOX....","XOX.XOOX...","XX..XOOX...","X....XOOX..",".....XOOX..","......XX..."];
+function pxArrow(size,fill,outline){const h=ARROW.length,w=ARROW[0].length,u=size/h;let r='';ARROW.forEach((row,y)=>[...row].forEach((ch,x)=>{if(ch==='.')return;const c=ch==='O'?fill:(outline==='none'?fill:outline);r+=`<rect x="${(x*u).toFixed(2)}" y="${(y*u).toFixed(2)}" width="${(u+.05).toFixed(2)}" height="${(u+.05).toFixed(2)}" fill="${c}"/>`}));return `<svg width="${w*u}" height="${size}" viewBox="0 0 ${w*u} ${size}" aria-hidden="true">${r}</svg>`}
+document.querySelectorAll('.px').forEach(e=>e.innerHTML=pxArrow(+e.dataset.px,e.dataset.c,e.dataset.o));
+const st=document.getElementById('cstage');
+if(st){
+ const cur=document.createElement('div');cur.className='cur';cur.innerHTML=pxArrow(30,'#ff6224','#16110e');st.appendChild(cur);
+ const run=()=>{
+  st.querySelectorAll('.trail,.burst').forEach(n=>n.remove());
+  const t=st.querySelector('.tgt'),W=st.clientWidth,H=st.clientHeight;
+  const x0=W*.08,y0=H*.12,x1=t.offsetLeft+t.offsetWidth*.45,y1=t.offsetTop+t.offsetHeight*.5;
+  const n=8;let i=0;
+  cur.style.left=x0+'px';cur.style.top=y0+'px';
+  const step=()=>{i++;const k=i/n,e=1-(1-k)**3;const x=x0+(x1-x0)*e,y=y0+(y1-y0)*e-Math.sin(k*Math.PI)*H*.25;
+   const tr=document.createElement('div');tr.className='trail';tr.style.left=cur.style.left;tr.style.top=cur.style.top;st.appendChild(tr);setTimeout(()=>tr.remove(),260);
+   cur.style.left=Math.round(x/3)*3+'px';cur.style.top=Math.round(y/3)*3+'px';
+   if(i<n)setTimeout(step,38);else{for(const d of[0,120,240]){setTimeout(()=>{const b=document.createElement('div');b.className='burst';b.style.left=x1+'px';b.style.top=y1+'px';st.appendChild(b);b.animate([{width:'10px',height:'10px',opacity:1},{width:'70px',height:'70px',opacity:0}],{duration:520,easing:'steps(6)'})},d)}}};
+  setTimeout(step,300)};
+ if(!matchMedia('(prefers-reduced-motion: reduce)').matches){run();setInterval(run,2600)}else{cur.style.left='60%';cur.style.top='55%'}
+}
 
 const bars=[['Calculator, this morning',37069,0],['Calculator, now',7259,1],['YouTube + first video, this morning',75000,0],['YouTube + first video, now',21000,1]];
 const max=75000;
