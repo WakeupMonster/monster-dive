@@ -135,7 +135,13 @@ enum WindowTools {
                 AXUIElementSetAttributeValue(w, "AXFullScreen" as CFString, kCFBooleanFalse)
                 try? await Task.sleep(nanoseconds: 900_000_000)
             }
-            let got = setFrame(w, target)
+            var got = setFrame(w, target)
+            // A window that is still opening ignores the first move: try again.
+            for _ in 0..<4 {
+                if let g = got, close(g, target) { break }
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                got = setFrame(w, target)
+            }
             AXUIElementPerformAction(w, kAXRaiseAction as CFString)   // in front, not hidden behind others
             app.activate()
             if let g = got, close(g, target) {
