@@ -48,21 +48,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func makePanel() {
         let host = NSHostingView(rootView: PillView(c: controller))
-        let size = NSSize(width: 420, height: 80)
+        let size = NSSize(width: 440, height: 90)
         panel = PillPanel(contentRect: NSRect(origin: .zero, size: size),
                           styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.contentView = host
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
-        panel.level = .statusBar
+        // Above the menu bar, so the notch can sit flush on the top edge.
+        // Transparent parts of the panel let clicks through to the menu bar.
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 2)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        panel.isMovableByWindowBackground = true
-        if let screen = NSScreen.main {
-            let f = screen.visibleFrame
-            panel.setFrameOrigin(NSPoint(x: f.midX - size.width / 2, y: f.maxY - size.height - 6))
+        placePanel()
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.placePanel() }
         }
         panel.orderFrontRegardless()
+    }
+
+    /// Top centre of the main display, touching the very top edge.
+    func placePanel() {
+        guard let screen = NSScreen.screens.first else { return }
+        let f = screen.frame
+        panel.setFrameOrigin(NSPoint(x: f.midX - panel.frame.width / 2, y: f.maxY - panel.frame.height))
     }
 
     /// Menu bar apps get no Edit menu, so ⌘V, ⌘C, ⌘X and ⌘A did nothing in
@@ -114,9 +122,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func openSettings() {
         if settings == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 470),
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 680),
                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
-            w.title = "Monster Dive Settings"
+            w.title = "Dive Settings"
+            w.appearance = NSAppearance(named: .darkAqua)
+            w.titlebarAppearsTransparent = true
+            w.backgroundColor = NSColor(srgbRed: 0.06, green: 0.05, blue: 0.04, alpha: 1)
             w.contentView = NSHostingView(rootView: SettingsView(c: controller))
             w.isReleasedWhenClosed = false
             w.center()

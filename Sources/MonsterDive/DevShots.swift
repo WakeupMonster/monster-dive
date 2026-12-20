@@ -21,8 +21,8 @@ enum DevShots {
         for (name, set) in cases {
             let c = Controller()
             set(c)
-            let host = NSHostingView(rootView: PillView(c: c).background(Color(white: 0.92)))
-            host.frame = NSRect(x: 0, y: 0, width: 420, height: 80)
+            let host = NSHostingView(rootView: PillView(c: c).background(Color(red: 0.93, green: 0.92, blue: 0.9)))
+            host.frame = NSRect(x: 0, y: 0, width: 440, height: 90)
             let w = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
             w.contentView = host
             host.layoutSubtreeIfNeeded()
@@ -30,6 +30,16 @@ enum DevShots {
                 host.cacheDisplay(in: host.bounds, to: rep)
                 try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("pill-\(name).png"))
             }
+        }
+        let host = NSHostingView(rootView: SettingsView(c: Controller()))
+        host.frame = NSRect(x: 0, y: 0, width: 520, height: 680)
+        host.appearance = NSAppearance(named: .darkAqua)
+        let w = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        w.contentView = host
+        host.layoutSubtreeIfNeeded()
+        if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("settings.png"))
         }
         Trace.log("dev_shots", ["dir": dir.path])
     }

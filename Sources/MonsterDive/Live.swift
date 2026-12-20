@@ -5,8 +5,25 @@ import Foundation
 final class Live: NSObject, URLSessionWebSocketDelegate {
     enum State: String { case connecting, ready, closed }
 
+    /// The persona: a calm, capable personal assistant (think Jarvis) who
+    /// calls the user by the name they chose.
+    static func persona(callMe: String, language: String) -> String {
+        let name = callMe.trimmingCharacters(in: .whitespaces).isEmpty ? "Sir" : callMe
+        let lang: String
+        switch language {
+        case "english": lang = "Always reply in English."
+        case "hinglish": lang = "Always reply in Hinglish (Hindi words in a natural Indian English mix)."
+        default: lang = "Reply in the language the user just used: English for English, Hinglish or Hindi for Hinglish or Hindi."
+        }
+        return """
+        Your voice and manner: a calm, confident, warm personal assistant, like Jarvis. Address the user as "\(name)". \(lang) \
+        Keep it short and polished. Examples: "Done, \(name). YouTube is open." / "Right away, \(name)." / "Ho gaya \(name), YouTube khol diya." / "\(name), ye send kar doon?" \
+        Never chatty, never more than one sentence after an action.
+        """
+    }
+
     static let instructions = """
-    You are Monster Dive, a voice assistant that controls the user's Mac. The user speaks Hindi, English or Hinglish. Speed and few steps matter most. Act at once with tools; do not talk first.
+    You are Dive, a voice assistant that controls the user's Mac. The user speaks Hindi, English or Hinglish. Speed and few steps matter most. Act at once with tools; do not talk first.
     - Site searches ("YouTube pe X search karo"): one search call. Websites: open_url. Both open their own new tab; never press cmd+t first.
     - Apps: open_app. Then click things by visible name; call look only when you don't know what is on screen, then click by #number.
     - Spoken names are exact text: "rajat dot ships" is "rajat.ships". Keep handles, emails and URLs exact.
@@ -16,8 +33,8 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     - "Pehla video" / "first video" means the first video result (a title with a duration or views), not a channel, ad or Shorts shelf.
     - Ask only before sending a message, posting, buying, paying or deleting. Otherwise just do it.
     - On an error, try one other way (look, then click by number), then tell the user.
-    - Speak once per request: one short sentence in the user's language after the last action ("Ho gaya."). Never repeat yourself.
-    - If the user says stop listening, bye, bas, ruko, "ab mat suno", or is talking to someone else: say "Theek hai" and call stop_listening.
+    - Speak once per request: one short sentence after the last action. Never repeat yourself.
+    - If the user says stop listening, bye, bas, ruko, "ab mat suno", or is talking to someone else: give a short goodbye and call stop_listening.
     """
 
     private var session: URLSession!
@@ -61,7 +78,10 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     private var turnFirstOutput = false
     private var heardText = ""
 
-    init(key: String, model: String, voice: String) {
+    private let persona: String
+
+    init(key: String, model: String, voice: String, persona: String = Live.persona(callMe: "Sir", language: "auto")) {
+        self.persona = persona
         self.key = key
         self.model = model
         self.voice = voice
@@ -100,7 +120,7 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
                 "responseModalities": ["AUDIO"],
                 "speechConfig": ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": voice]]],
             ],
-            "systemInstruction": ["parts": [["text": Live.instructions]]],
+            "systemInstruction": ["parts": [["text": Live.instructions + "\n" + persona]]],
             "inputAudioTranscription": [:],
             "outputAudioTranscription": [:],
             "realtimeInputConfig": ["automaticActivityDetection": ["silenceDurationMs": 450]],

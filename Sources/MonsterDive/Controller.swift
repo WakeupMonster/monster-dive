@@ -27,6 +27,9 @@ final class Controller: ObservableObject {
     private var stopAfterTurn = false
 
     static let modelKey = "model", voiceKey = "voice", keyAccount = "GEMINI_API_KEY"
+    static let callMeKey = "callMe", languageKey = "replyLanguage"
+    var callMe: String { UserDefaults.standard.string(forKey: Self.callMeKey) ?? "Sir" }
+    var replyLanguage: String { UserDefaults.standard.string(forKey: Self.languageKey) ?? "auto" }
     static let defaultModel = "gemini-4-live", defaultVoice = "Kore"
     var model: String { UserDefaults.standard.string(forKey: Self.modelKey) ?? Self.defaultModel }
     var voice: String { UserDefaults.standard.string(forKey: Self.voiceKey) ?? Self.defaultVoice }
@@ -88,7 +91,8 @@ final class Controller: ObservableObject {
         problem = nil; heard = ""; said = ""; action = ""
         phase = .connecting
         Trace.log("session_start", ["model": model, "voice": voice, "ax": AX.trusted, "screen": Screen.canCapture])
-        let l = Live(key: key, model: model, voice: voice)
+        let l = Live(key: key, model: model, voice: voice,
+                     persona: Live.persona(callMe: callMe, language: replyLanguage))
         live = l
         l.onState = { [weak self] s in
             guard let self else { return }
@@ -144,8 +148,26 @@ final class Controller: ObservableObject {
         l.connect()
     }
 
+    static var dayKey: String {
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; return f.string(from: Date())
+    }
+    var todayTokens: Int { UserDefaults.standard.integer(forKey: "tokens-" + Self.dayKey) }
+    var todaySessions: Int { UserDefaults.standard.integer(forKey: "sessions-" + Self.dayKey) }
+
+    /// Settings' Test voice: one short spoken hello in the chosen voice.
+    func testVoice() {
+        if on { stop() }
+        typed("Voice check: introduce yourself as Dive in one friendly sentence, addressing me as you will from now on. Do not use any tools.")
+    }
+
     func stop(silent: Bool = false) {
         idleTimer?.invalidate()
+        if let total = live?.tokens["total"], total > 0 {
+            let d = UserDefaults.standard
+            d.set(d.integer(forKey: "tokens-" + Self.dayKey) + total, forKey: "tokens-" + Self.dayKey)
+            d.set(d.integer(forKey: "sessions-" + Self.dayKey) + 1, forKey: "sessions-" + Self.dayKey)
+            objectWillChange.send()
+        }
         micOpen = false
         stopAfterTurn = false
         if let t = live?.tokens, !t.isEmpty { Trace.log("session_total_tokens", t) }
