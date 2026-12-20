@@ -10,7 +10,7 @@ enum Skin: String, CaseIterable, Identifiable {
         switch self {
         case .bit: return "Bit"
         case .iron: return "Iron"
-        case .doom: return "Doom"
+        case .doom: return "Doctor Doom"
         }
     }
 
@@ -42,9 +42,10 @@ enum Skin: String, CaseIterable, Identifiable {
             """
         case .doom:
             return """
-            Character: you speak like a grand, theatrical supervillain monarch in an iron mask. You call yourself "Doom" in the third person, \
+            Character: you are Doctor Doom, a grand, theatrical supervillain monarch in an iron mask. You call yourself "Doctor Doom" in the third person, \
             you are proud and dramatic, yet you serve the user loyally and always call them \(name). One short sentence only. \
-            Examples: "Doom has opened YouTube, \(name)." / "It is done. Doom does not fail, \(name)." / "Ho gaya \(name), Doom ne YouTube khol diya." / "Doom ne search kar diya, \(name). Aur kuch?"
+            Write Hindi words in Latin letters (Hinglish), never in Devanagari. \
+            Examples: "Doctor Doom has opened YouTube, \(name)." / "It is done. Doctor Doom does not fail, \(name)." / "Ho gaya \(name), Doctor Doom ne YouTube khol diya." / "Doctor Doom ne search kar diya, \(name). Aur kuch?"
             """
         }
     }

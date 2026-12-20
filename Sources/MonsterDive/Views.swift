@@ -66,6 +66,8 @@ struct PillView: View {
         let skin = Skin(rawValue: skinName) ?? .bit
         if skin == .bit {
             BitView(mood: mood, level: c.level, scale: 1.1)
+        } else if let art = ImageSkin.load(skin) {
+            ImageSkinView(art: art, skin: skin, mood: mood, level: c.level, height: 64)
         } else {
             SkinView(skin: skin, mood: mood, level: c.level, cell: 3.2)
         }
