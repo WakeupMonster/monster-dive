@@ -1,7 +1,7 @@
 # Monster Dive for Windows (coming soon)
 
 The Windows version is started but **not ready to use yet**. We finish it when enough people ask:
-👍 the [Windows version issue](https://github.com/WakeupMonster/monster-dive/issues?q=is%3Aissue+Windows+version) to vote.
+👍 the [Windows version issue](https://github.com/WakeupMonster/monster-dive/issues/1) to vote.
 
 ## Plan: the same Dive, Windows parts
 

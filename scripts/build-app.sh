@@ -4,7 +4,7 @@
 # Accessibility, Screen Recording and Microphone permissions across rebuilds.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="0.1.0"
+VERSION="0.1.1"
 if [ "${UNIVERSAL:-0}" = "1" ]; then
   swift build -c release --arch arm64 --arch x86_64
   BIN=".build/apple/Products/Release/MonsterDive"
