@@ -37,6 +37,17 @@ final class Controller: ObservableObject {
     static let defaultModel = "gemini-4-live", defaultVoice = "Kore"
     var model: String { UserDefaults.standard.string(forKey: Self.modelKey) ?? Self.defaultModel }
     var voice: String { UserDefaults.standard.string(forKey: Self.voiceKey) ?? Self.defaultVoice }
+    nonisolated static let stopWordsKey = "stopWords", defaultStopWords = "bas, stop listening, ruko, ab mat suno, bye"
+    nonisolated static var stopWords: String {
+        let w = UserDefaults.standard.string(forKey: stopWordsKey)?.trimmingCharacters(in: .whitespaces) ?? ""
+        return (w.isEmpty ? defaultStopWords : w).split(separator: ",").map { "\"\($0.trimmingCharacters(in: .whitespaces))\"" }.joined(separator: ", ")
+    }
+    static let tapKey = "tapHandsFree", idleKey = "idleClose"
+    /// Started from the dev inbox (my test runs), counted apart in Usage.
+    var isTest = false
+    private var turnTools: [String] = []
+    private var turnText = ""
+    private var turnStartTokens = 0
     var hasKey: Bool { !(Keychain.read(Self.keyAccount) ?? "").isEmpty }
 
     var on: Bool { phase != .off && phase != .error }
@@ -70,6 +81,11 @@ final class Controller: ObservableObject {
         let held = time.timeIntervalSince(downAt)
         Trace.log("ptt_up", ["held_ms": Int(held * 1000), "mode": mode.rawValue])
         if held < 0.35 {
+            if UserDefaults.standard.object(forKey: Self.tapKey) as? Bool == false {
+                // Taps do nothing when hands-free is switched off in Talking.
+                if startedByPress { stop(silent: true) }
+                return
+            }
             if startedByPress || mode == .pushToTalk {
                 mode = .handsFree
                 micOpen = true
@@ -112,10 +128,11 @@ final class Controller: ObservableObject {
             if self.phase != .working { self.phase = .speaking }
         }
         l.onInterrupted = { [weak self] in self?.audio.interrupt() }
-        l.onHeard = { [weak self] t in self?.heard = t; self?.said = ""; self?.justDone = false; self?.bumpIdle() }
+        l.onHeard = { [weak self] t in self?.heard = t; self?.turnText = t; self?.said = ""; self?.justDone = false; self?.bumpIdle() }
         l.onSaid = { [weak self] t in self?.said += t }
         l.onTool = { [weak self] name, args in
             self?.justDone = false
+            self?.turnTools.append(name)
             if name == "stop_listening" {
                 self?.micOpen = false
                 self?.stopAfterTurn = true
@@ -131,6 +148,13 @@ final class Controller: ObservableObject {
         l.onTurnDone = { [weak self] in
             guard let self else { return }
             if let t = self.live?.tokens, !t.isEmpty { Trace.log("session_tokens", t) }
+            let now = self.live?.tokens["total"] ?? 0
+            if !self.turnText.isEmpty || !self.said.isEmpty {
+                Request.add(Request(at: Date(), text: self.turnText, said: self.said, tools: self.turnTools,
+                                    tokens: now - self.turnStartTokens, test: self.isTest))
+                self.history = Request.all()
+            }
+            self.turnStartTokens = now; self.turnTools = []; self.turnText = ""
             if self.stopAfterTurn {
                 // Let the goodbye finish playing, then close everything.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in self?.stop() }
@@ -160,23 +184,23 @@ final class Controller: ObservableObject {
         l.connect()
     }
 
-    static var dayKey: String {
+    nonisolated static var dayKey: String {
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; return f.string(from: Date())
     }
-    var todayTokens: Int { UserDefaults.standard.integer(forKey: "tokens-" + Self.dayKey) }
+    var todayTokens: Int { UsageStore.day()["total"] ?? 0 }
+    @Published var history: [Request] = Request.all()
     var todaySessions: Int { UserDefaults.standard.integer(forKey: "sessions-" + Self.dayKey) }
 
     /// Settings' Test voice: one short spoken hello in the chosen voice.
     func testVoice() {
-        if on { stop() }
-        typed("Voice check: introduce yourself as Dive in one friendly sentence, addressing me as you will from now on. Do not use any tools.")
+        VoicePreview.shared.play(voice: voice, skin: skin, name: callMe.isEmpty ? "Sir" : callMe)
     }
 
     func stop(silent: Bool = false) {
         idleTimer?.invalidate()
-        if let total = live?.tokens["total"], total > 0 {
+        if let t = live?.tokens, let total = t["total"], total > 0 {
             let d = UserDefaults.standard
-            d.set(d.integer(forKey: "tokens-" + Self.dayKey) + total, forKey: "tokens-" + Self.dayKey)
+            UsageStore.add(t, test: isTest)
             d.set(d.integer(forKey: "sessions-" + Self.dayKey) + 1, forKey: "sessions-" + Self.dayKey)
             objectWillChange.send()
         }
@@ -189,6 +213,8 @@ final class Controller: ObservableObject {
         if !silent { Trace.log("session_stop") }
         phase = .off
         level = 0
+        isTest = false
+        turnStartTokens = 0; turnTools = []; turnText = ""
     }
 
     /// Typed request (dev inbox or future text field).
@@ -213,7 +239,8 @@ final class Controller: ObservableObject {
         idleTimer?.invalidate()
         // Push-to-talk sessions close sooner: a fresh session also starts
         // with an empty context, which keeps every request cheap.
-        idleTimer = Timer.scheduledTimer(withTimeInterval: mode == .handsFree ? 180 : 45, repeats: false) { [weak self] _ in
+        let quiet = UserDefaults.standard.integer(forKey: Self.idleKey)
+        idleTimer = Timer.scheduledTimer(withTimeInterval: mode == .handsFree ? 180 : Double(quiet > 0 ? quiet : 45), repeats: false) { [weak self] _ in
             Task { @MainActor in
                 Trace.log("idle_stop")
                 self?.stop()

@@ -7,6 +7,15 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
 
     /// The persona: a calm, capable personal assistant (think Jarvis) who
     /// calls the user by the name they chose.
+    static func modelTitle(_ id: String) -> String {
+        switch id {
+        case "gemini-4-live": return "Gemini 4 Live"
+        case "gemini-3.8-live": return "Gemini 3.8 Live"
+        case "gemini-2.5-flash-native-audio-latest": return "Gemini 2.5 Flash audio"
+        default: return id
+        }
+    }
+
     static func persona(callMe: String, language: String) -> String {
         let name = callMe.trimmingCharacters(in: .whitespaces).isEmpty ? "Sir" : callMe
         let lang: String
@@ -46,7 +55,7 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     - Ask only before sending a message, posting, buying, paying or deleting. Otherwise just do it.
     - On an error, try one other way (look, then click by number), then tell the user.
     - Speak once per request: one short sentence after the last action. Never repeat yourself.
-    - If the user says stop listening, bye, bas, ruko, "ab mat suno", or is talking to someone else: give a short goodbye and call stop_listening.
+    - If the user says \(Controller.stopWords), or is talking to someone else: give a short goodbye and call stop_listening.
     """
 
     private var session: URLSession!
@@ -311,6 +320,8 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
             }
         }
         if let total = u["totalTokenCount"] as? Int { tokens["total", default: 0] += total }
+        if let v = u["promptTokenCount"] as? Int { tokens["prompt", default: 0] += v }
+        tokens["response", default: 0] += ((u["responseTokenCount"] as? Int) ?? 0) + ((u["thoughtsTokenCount"] as? Int) ?? 0)
         Trace.log("usage", row)
     }
 

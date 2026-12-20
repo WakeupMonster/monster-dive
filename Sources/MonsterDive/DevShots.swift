@@ -55,15 +55,18 @@ enum DevShots {
             sh.cacheDisplay(in: sh.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("skins.png"))
         }
-        let host = NSHostingView(rootView: SettingsView(c: Controller()))
-        host.frame = NSRect(x: 0, y: 0, width: 520, height: 680)
-        host.appearance = NSAppearance(named: .darkAqua)
-        let w = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        w.contentView = host
-        host.layoutSubtreeIfNeeded()
-        if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
-            host.cacheDisplay(in: host.bounds, to: rep)
-            try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("settings.png"))
+        let ctl = AppDelegate.shared?.controller ?? Controller()
+        for page in DashboardView.Page.allCases {
+            let host = NSHostingView(rootView: DashboardView(c: ctl, page: page))
+            host.frame = NSRect(x: 0, y: 0, width: 940, height: 640)
+            host.appearance = NSAppearance(named: .darkAqua)
+            let w = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            w.contentView = host
+            host.layoutSubtreeIfNeeded()
+            if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("page-\(page.rawValue.lowercased()).png"))
+            }
         }
         Trace.log("dev_shots", ["dir": dir.path])
     }
