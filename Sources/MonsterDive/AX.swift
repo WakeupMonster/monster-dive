@@ -111,10 +111,13 @@ enum AX {
         // The thing drawn there and the item share a close parent (the same
         // card) when the item is really visible; a hidden list elsewhere in
         // the page only meets it far up, at the page itself.
-        let near = chain(h, 5)
-        let mine = chain(item.element, 5)
-        let ok = near.contains { a in mine.contains { CFEqual(a, $0) } }
-        if !ok { Trace.log("not_shown", ["label": String(item.label.prefix(40)), "hit": string(h, kAXRoleAttribute)]) }
+        // How far up from the item the two meet: a card is a few levels up,
+        // the page body is many.
+        let near = chain(h, 20)
+        let mine = chain(item.element, 20)
+        let up = mine.firstIndex { m in near.contains { CFEqual(m, $0) } } ?? 99
+        let ok = up <= 7
+        Trace.log(ok ? "shown" : "not_shown", ["label": String(item.label.prefix(40)), "hit": string(h, kAXRoleAttribute), "up": up])
         return ok
     }
 

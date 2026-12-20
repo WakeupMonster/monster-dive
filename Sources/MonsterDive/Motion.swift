@@ -28,8 +28,35 @@ enum Motion {
     static let threshold = 0.004
 
     /// Pause or play, then look at the screen to check it really happened.
+    /// The YouTube player's own button says what it would do: "Pause (k)"
+    /// while playing, "Play (k)" while paused. Nil when there is none.
+    static func playerButton() async -> AX.Item? {
+        guard AX.frontIsBrowser else { return nil }
+        let items = await MainActorHop.run { AX.items(limit: 400, budget: 0.8) }
+        return items.first { it in
+            let l = AX.norm(it.label)
+            return it.inPage && it.role == "AXButton" && (l.hasPrefix("pause (k") || l.hasPrefix("play (k") || l == "pause" || l == "play")
+        }
+    }
+
     static func mediaVerified(play: Bool) async -> String {
         let want = play ? "playing" : "paused"
+        // First choice: read the player's button, press it, read it again.
+        if let b = await playerButton() {
+            let playing = AX.norm(b.label).hasPrefix("pause")
+            Trace.log("player_button", ["label": b.label])
+            if playing != play {
+                await MainActorHop.run { Input.click(b.center) }
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                if let b2 = await playerButton() {
+                    let now = AX.norm(b2.label).hasPrefix("pause")
+                    if now == play { return "✓ SEEN ON SCREEN: the player now shows \(want) (its button reads \"\(b2.label)\")" }
+                    return "✗ NOT DONE: pressed the player's button but it still reads \"\(b2.label)\""
+                }
+            } else {
+                return "already \(want): the player's button reads \"\(b.label)\" (nothing pressed)"
+            }
+        }
         let m0 = await moving()
         Trace.log("motion", ["before": m0 ?? -1])
         if let m = m0, play == (m > threshold) {

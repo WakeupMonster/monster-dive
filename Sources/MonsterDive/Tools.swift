@@ -44,6 +44,9 @@ enum Tools {
         ["name": "gmail_draft",
          "description": "Fast power move: opens Gmail, presses Compose and types to, subject and body like a person; Gmail saves it as a draft. Never sent. Write {clipboard} in the body to insert what copy_links just copied (use it when both run in the same turn).",
          "parametersJsonSchema": obj(["to": str, "subject": str, "body": str], required: ["to", "body"])],
+        ["name": "youtube_comment",
+         "description": "Fast power move: opens a YouTube channel's Nth latest video (index 1 = newest; Shorts if the channel has no long videos) and posts the comment, then checks it shows. Only when the user asked for that exact comment. channel: a handle like @Rajat_Ships, or the channel name.",
+         "parametersJsonSchema": obj(["channel": str, "index": ["type": "integer"], "text": str], required: ["channel", "text"])],
         ["name": "read_page",
          "description": "Fast power move: opens a URL (optional) and returns the page's visible text in reading order, to read prices, times or results without a screenshot. For flights use https://www.google.com/travel/flights?q=one%20way%20flights%20from%20Indore%20to%20Delhi%20tomorrow",
          "parametersJsonSchema": obj(["url": str], required: [])],
@@ -68,11 +71,11 @@ enum Tools {
     static var lastNavigation = Date.distantPast
 
     static func run(_ name: String, _ a: [String: Any]) async -> Result {
-        if ["open_app", "open_url", "search", "gmail_draft"].contains(name) { lastNavigation = Date() }
+        if ["open_app", "open_url", "search", "gmail_draft", "youtube_comment"].contains(name) { lastNavigation = Date() }
         func s(_ k: String) -> String { (a[k] as? String) ?? (a[k].map { "\($0)" } ?? "") }
         func b(_ k: String) -> Bool { (a[k] as? Bool) ?? false }
         func n(_ k: String) -> Double? { (a[k] as? Double) ?? (a[k] as? Int).map(Double.init) }
-        let needsAX: Set<String> = ["click", "click_at", "type_text", "press_keys", "scroll", "look", "add_to_cart", "copy_links", "read_page"]
+        let needsAX: Set<String> = ["click", "click_at", "type_text", "press_keys", "scroll", "look", "add_to_cart", "copy_links", "read_page", "youtube_comment", "gmail_draft"]
         if needsAX.contains(name) && !AX.trusted {
             return Result(text: "error: Monster Dive needs Accessibility permission (System Settings > Privacy & Security > Accessibility). Tell the user.")
         }
@@ -119,6 +122,8 @@ enum Tools {
             return Result(text: await Macros.addToCart(store: s("store").isEmpty ? "flipkart minutes" : s("store"), items: items))
         case "copy_links":
             return Result(text: await Macros.copyLinks(url: s("url"), contains: s("contains"), count: Int(n("count") ?? 3)))
+        case "youtube_comment":
+            return Result(text: await Macros.youtubeComment(channel: s("channel"), index: Int(n("index") ?? 1), text: s("text")))
         case "gmail_draft":
             return Result(text: await Macros.gmailDraft(to: s("to"), subject: s("subject"), body: s("body")))
         case "read_page":

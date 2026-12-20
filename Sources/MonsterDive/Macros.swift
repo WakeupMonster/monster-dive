@@ -255,7 +255,7 @@ enum Macros {
             let products = page.filter { $0.inPage && $0.role == "AXLink" }
                 .map { ($0, want.filter(Set(words($0.label)).contains).count) }
                 .filter { $0.1 > 0 }
-                .filter { AX.isShown($0.0) }   // not the hidden suggestion list
+                .filter { AX.isShown($0.0) }   // not a hidden list drawn elsewhere
             let adds = page.filter { $0.inPage && isAdd($0) }
             guard !adds.isEmpty else { report.append("\(query): not found (no Add buttons)"); continue }
             // best product: most matching words, then the first on the page
@@ -447,10 +447,13 @@ enum Macros {
         Input.type(to + ","); usleep(250_000)
         await MainActorHop.run { Input.click(subj.center) }; usleep(150_000)
         Input.type(subject); usleep(100_000)
-        guard let msg = form.first(where: { $0.inPage && ($0.role == "AXTextArea" || label($0).contains("message body")) }) else {
-            return "✗ NOT DONE: the new message has no message box I can find. To and subject are filled; nothing was sent."
+        // The message box: by its name, or Tab from Subject (Tab never sends).
+        let now = await MainActorHop.run { AX.items(limit: 400, budget: 1.0) }
+        if let msg = (now + form).first(where: { $0.inPage && ($0.role == "AXTextArea" || label($0).contains("message body") || label($0) == "body") }) {
+            await MainActorHop.run { Input.click(CGPoint(x: msg.frame.minX + 20, y: msg.frame.minY + 14)) }
+        } else {
+            _ = Input.press("tab")
         }
-        await MainActorHop.run { Input.click(CGPoint(x: msg.frame.minX + 20, y: msg.frame.minY + 14)) }
         usleep(200_000)
         for (n, line) in body.components(separatedBy: "\n").enumerated() {
             if n > 0 { _ = Input.press("return"); usleep(50_000) }   // plain Return: a new line, never Send
@@ -462,6 +465,73 @@ enum Macros {
             return "✓ SEEN ON SCREEN: Gmail shows \"Draft saved\" for the mail to \(to), subject \"\(subject)\" (not sent; the message window is left open)"
         }
         return "✗ NOT CONFIRMED: the mail to \(to) is written in Gmail but \"Draft saved\" did not show yet (not sent)"
+    }
+
+    // MARK: - youtube_comment
+
+    /// Opens a channel's Nth latest video (or Short) and posts a comment,
+    /// then checks the comment shows under the video.
+    static func youtubeComment(channel: String, index: Int, text: String) async -> String {
+        let n = max(1, index)
+        var handle = channel.trimmingCharacters(in: .whitespaces)
+        if !handle.hasPrefix("@") && !handle.contains("youtube.com") {
+            // find the channel: the channels-only search, first result's address
+            let q = handle.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? handle
+            await go("https://www.youtube.com/results?search_query=\(q)&sp=EgIQAg%3D%3D")
+            _ = await settle(timeout: 6) { $0.inPage && $0.role == "AXLink" && ((AX.attr($0.element, "AXURL") as? URL)?.absoluteString.contains("/@") ?? false) }
+            let chans = await MainActorHop.run { AX.links(containing: "/@") }
+            guard let first = chans.first(where: { !$0.1.contains("/videos") && !$0.1.contains("/shorts") }) ?? chans.first else {
+                return "✗ NOT DONE: no YouTube channel found for \"\(channel)\""
+            }
+            handle = first.1
+        }
+        let base = handle.contains("youtube.com") ? handle : "https://www.youtube.com/\(handle)"
+        let root = base.components(separatedBy: "?").first!.replacingOccurrences(of: "/featured", with: "")
+        var videos: [(String, String)] = []
+        for tab in ["/videos", "/shorts"] {
+            await go(root + tab)
+            _ = await settle(timeout: 6) { $0.inPage && $0.role == "AXLink" && ((AX.attr($0.element, "AXURL") as? URL)?.absoluteString.contains(tab == "/videos" ? "watch?v=" : "/shorts/") ?? false) }
+            videos = await MainActorHop.run { AX.links(containing: tab == "/videos" ? "watch?v=" : "/shorts/") }
+            if videos.count >= n { break }
+        }
+        guard videos.count >= n else { return "✗ NOT DONE: the channel shows only \(videos.count) videos" }
+        let (title, url) = videos[n - 1]
+        await go(url)
+        let isShort = url.contains("/shorts/")
+        Trace.log("yt_video", ["n": n, "title": title, "url": url])
+        if isShort {
+            let page = await settle(timeout: 6) { let l = AX.norm($0.label); return $0.inPage && (l.contains("comments") || l == "comment") && $0.role == "AXButton" }
+            if let b = page.first(where: { let l = AX.norm($0.label); return $0.inPage && (l.contains("comments") || l == "comment") && $0.role == "AXButton" }) {
+                await MainActorHop.run { Input.click(b.center) }
+            }
+        } else {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            _ = Input.press("k")   // pause while commenting
+            await MainActorHop.run { Input.scroll(lines: 6) }
+        }
+        // the comment box
+        var box: AX.Item?
+        for _ in 0..<3 {
+            let items = await settle(timeout: 4) { $0.inPage && AX.norm($0.label).hasPrefix("add a comment") }
+            box = items.first { $0.inPage && AX.norm($0.label).hasPrefix("add a comment") }
+            if box != nil { break }
+            await MainActorHop.run { Input.scroll(lines: 4) }
+        }
+        guard let box else { return "✗ NOT DONE: opened \"\(title.prefix(60))\" but its comment box did not show (comments may be off). Nothing posted." }
+        await MainActorHop.run { AX.show(box.center, "comment"); Input.click(box.center) }
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        Input.type(text); usleep(200_000)
+        let ready = await settle(timeout: 3) { $0.inPage && $0.role == "AXButton" && AX.norm($0.label) == "comment" }
+        guard let send = ready.first(where: { $0.inPage && $0.role == "AXButton" && AX.norm($0.label) == "comment" }) else {
+            return "✗ NOT DONE: typed the comment on \"\(title.prefix(60))\" but found no Comment button. Not posted."
+        }
+        await MainActorHop.run { Input.click(send.center) }
+        let key = AX.norm(text)
+        let after = await settle(timeout: 6) { $0.inPage && AX.norm($0.label) == key && $0.role != "AXTextArea" && !$0.isField }
+        if after.contains(where: { $0.inPage && AX.norm($0.label) == key && !$0.isField }) {
+            return "✓ SEEN ON SCREEN: the comment \"\(text)\" shows under video \(n), \"\(title.prefix(70))\""
+        }
+        return "✗ NOT CONFIRMED: pressed Comment on \"\(title.prefix(60))\" but the comment does not show yet"
     }
 
     // MARK: - read_page
