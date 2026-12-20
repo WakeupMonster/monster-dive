@@ -119,6 +119,13 @@ enum WindowTools {
             }
             return "✓ minimized \(n) windows"
         default:
+            return await move(w, of: app, to: action)
+        }
+    }
+
+    static func move(_ w: AXUIElement, of app: NSRunningApplication, to action: String) async -> String {
+        let appName = app.localizedName ?? "the app"
+        do {
             guard let target = rect(action, in: area()) else { return "error: unknown window action \(action)" }
             if (AX.attr(w, kAXMinimizedAttribute) as? Bool) == true {
                 AXUIElementSetAttributeValue(w, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
@@ -137,39 +144,60 @@ enum WindowTools {
         }
     }
 
+    static func windows(_ app: NSRunningApplication) -> [AXUIElement] {
+        let ax = AXUIElementCreateApplication(app.processIdentifier)
+        return ((AX.attr(ax, kAXWindowsAttribute) as? [AXUIElement]) ?? []).filter(isStandard)
+    }
+
+    /// Waits for a window that was not there before; nil after ~4 s.
+    static func newWindow(_ app: NSRunningApplication, besides old: [AXUIElement]) async -> AXUIElement? {
+        for _ in 0..<32 {
+            if let w = windows(app).first(where: { n in !old.contains { CFEqual($0, n) } }) { return w }
+            try? await Task.sleep(nanoseconds: 125_000_000)
+        }
+        return nil
+    }
+
+    static func bringFront(_ app: NSRunningApplication) async {
+        app.activate()
+        for _ in 0..<15 where NSWorkspace.shared.frontmostApplication?.processIdentifier != app.processIdentifier {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+    }
+
     /// Up to 4 apps, one per slot. Opens what is not open, opens a new window
     /// when the same app is used twice, and Chrome profiles by name.
     static func arrange(_ items: [(app: String, slot: String, profile: String?, newWindow: Bool)]) async -> String {
         var out: [String] = []
-        var used: [String: Int] = [:]
+        var placed: [AXUIElement] = []   // windows already put somewhere in this layout
         for it in items {
-            let key = AX.norm(it.app)
-            let again = used[key, default: 0] > 0
-            used[key, default: 0] += 1
+            let isChrome = AX.norm(it.app).contains("chrome")
             var app = running(it.app)
-            let before = app.map(windowCount) ?? 0
-            if let p = it.profile, !p.isEmpty, AX.norm(it.app).contains("chrome") {
+            let old = app.map(windows) ?? []
+            var target: AXUIElement?
+            if let p = it.profile, !p.isEmpty, isChrome {
                 let r = openChromeProfile(p)
                 if r.hasPrefix("✗") { out.append(r); continue }
-                out.append(r)
                 app = await waitForApp("Google Chrome")
+                if let app { target = await newWindow(app, besides: old) }
             } else if app == nil {
                 _ = await Apps.open(it.app)
                 app = await waitForApp(it.app)
-            } else if again || it.newWindow || windowCount(app!) == 0 {
-                app?.activate()
-                try? await Task.sleep(nanoseconds: 300_000_000)
-                _ = Input.press("cmd+n")
+                target = app.flatMap(focusedWindow)
             } else {
-                app?.activate()
+                // Reuse a window not used yet in this layout, else make a new one.
+                let free = old.first { w in !placed.contains { CFEqual($0, w) } }
+                if let free, !it.newWindow {
+                    target = free
+                } else if let app {
+                    await bringFront(app)
+                    _ = Input.press("cmd+n")   // Finder, Chrome, TextEdit…: a new window
+                    target = await newWindow(app, besides: old)
+                }
             }
-            guard let app else { out.append("\(it.app): ✗ could not open it"); continue }
-            // wait for the new window when one was asked for
-            if again || it.newWindow || it.profile != nil || before == 0 {
-                for _ in 0..<25 where windowCount(app) <= before { try? await Task.sleep(nanoseconds: 120_000_000) }
-            }
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            let r = await place(app: app.localizedName, action: it.slot)
+            guard let app, let w = target else { out.append("\(it.app) → \(it.slot): ✗ NOT DONE: no window to move"); continue }
+            placed.append(w)
+            let r = await move(w, of: app, to: it.slot)
             out.append("\(app.localizedName ?? it.app) → \(it.slot): \(r)")
         }
         return out.joined(separator: "\n")
