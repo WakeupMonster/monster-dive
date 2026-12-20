@@ -4,8 +4,8 @@ import AVFoundation
 /// (24 kHz PCM16), on one engine with Apple's echo cancellation so the model
 /// never hears itself.
 final class Audio {
-    private let engine = AVAudioEngine()
-    private let player = AVAudioPlayerNode()
+    private var engine = AVAudioEngine()
+    private var player = AVAudioPlayerNode()
     private let outFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 24_000, channels: 1, interleaved: false)!
     private let micFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true)!
     private var converter: AVAudioConverter?
@@ -13,32 +13,61 @@ final class Audio {
     var onMic: ((Data) -> Void)?
     var onLevel: ((Float) -> Void)?
     private(set) var running = false
+    /// Apple's echo cancellation is on. Without it the microphone pauses
+    /// while the model talks, so it never hears its own voice.
+    private(set) var echoCancelled = false
     private var scheduled = 0
-    var speaking: Bool { scheduled > 0 }
+    private var lastPlayedAt = Date.distantPast
+    var speaking: Bool { scheduled > 0 || Date().timeIntervalSince(lastPlayedAt) < 0.3 }
 
     func start() throws {
         guard !running else { return }
+        do {
+            try startEngine(voiceProcessing: true)
+        } catch {
+            // Some microphone/speaker pairs (Bluetooth, aggregate or USB
+            // devices) refuse voice processing: error -10875.
+            Trace.log("audio_vp_failed", ["error": "\(error)"])
+            teardown()
+            try startEngine(voiceProcessing: false)
+        }
+    }
+
+    /// Always a fresh engine: a failed start must not leave a tap or node behind.
+    private func startEngine(voiceProcessing: Bool) throws {
+        engine = AVAudioEngine()
+        player = AVAudioPlayerNode()
         let input = engine.inputNode
-        try? input.setVoiceProcessingEnabled(true)
+        if voiceProcessing { try input.setVoiceProcessingEnabled(true) }
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: outFormat)
         let inFormat = input.outputFormat(forBus: 0)
+        guard inFormat.sampleRate > 0, inFormat.channelCount > 0 else {
+            throw NSError(domain: "MonsterDive", code: 1, userInfo: [NSLocalizedDescriptionKey: "No microphone input found"])
+        }
         converter = AVAudioConverter(from: inFormat, to: micFormat)
         input.installTap(onBus: 0, bufferSize: 1024, format: inFormat) { [weak self] buf, _ in
             self?.convert(buf)
         }
         engine.prepare()
-        try engine.start()
+        do { try engine.start() } catch { input.removeTap(onBus: 0); throw error }
         player.play()
         running = true
-        Trace.log("audio_start", ["in_rate": inFormat.sampleRate, "in_channels": inFormat.channelCount])
+        echoCancelled = voiceProcessing
+        Trace.log("audio_start", ["in_rate": inFormat.sampleRate, "in_channels": inFormat.channelCount,
+                                  "echo_cancel": voiceProcessing])
+    }
+
+    private func teardown() {
+        engine.inputNode.removeTap(onBus: 0)
+        player.stop()
+        engine.stop()
+        engine.reset()
     }
 
     func stop() {
         guard running else { return }
-        engine.inputNode.removeTap(onBus: 0)
-        player.stop()
-        engine.stop()
+        teardown()
         running = false
         pending.removeAll()
         Trace.log("audio_stop")
@@ -65,7 +94,12 @@ final class Audio {
         pending.append(Data(bytes: ch[0], count: n * 2))
         // ~40 ms per message: small enough to feel instant.
         while pending.count >= 1280 {
-            onMic?(pending.prefix(1280))
+            // No echo cancellation: send silence while the model speaks.
+            if !echoCancelled && speaking {
+                onMic?(Data(count: 1280))
+            } else {
+                onMic?(pending.prefix(1280))
+            }
             pending.removeFirst(1280)
         }
     }
@@ -82,8 +116,13 @@ final class Audio {
             for i in 0..<frames { dst[i] = Float(Int16(littleEndian: src[i])) / 32768 }
         }
         scheduled += 1
+        lastPlayedAt = Date()
         player.scheduleBuffer(buf) { [weak self] in
-            DispatchQueue.main.async { self?.scheduled = max(0, (self?.scheduled ?? 1) - 1) }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.scheduled = max(0, self.scheduled - 1)
+                self.lastPlayedAt = Date()
+            }
         }
         if !player.isPlaying { player.play() }
     }

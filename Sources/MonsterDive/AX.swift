@@ -9,6 +9,7 @@ enum AX {
         let role: String
         let label: String
         let frame: CGRect
+        var inPage = false
         var center: CGPoint { CGPoint(x: frame.midX, y: frame.midY) }
         var isField: Bool { ["AXTextField", "AXSearchField", "AXTextArea", "AXComboBox"].contains(role) }
     }
@@ -85,24 +86,29 @@ enum AX {
         guard let win = window else { return [] }
         let winFrame = frame(win) ?? .infinite
         let deadline = Date().addingTimeInterval(budget)
-        var out: [Item] = []
-        var queue: [AXUIElement] = [win]
-        // The menu bar too, so "File" or "History" menus can be clicked.
+        // Web page content first, the browser's own buttons and tabs after,
+        // so "the first video" never matches a tab with the same title.
+        var page: [Item] = [], chrome: [Item] = []
+        var queue: [(AXUIElement, Bool)] = [(win, false)]
         var visited = 0
-        while !queue.isEmpty, out.count < limit, Date() < deadline, visited < 6000 {
-            let e = queue.removeFirst()
+        while !queue.isEmpty, page.count + chrome.count < limit, Date() < deadline, visited < 6000 {
+            let (e, inPage) = queue.removeFirst()
             visited += 1
             let role = string(e, kAXRoleAttribute)
+            let nowInPage = inPage || role == "AXWebArea"
             if actionable.contains(role), let f = frame(e), f.width > 2, f.height > 2,
                f.intersects(winFrame) {
                 let l = label(e, role: role)
                 if !l.isEmpty || role == "AXTextField" || role == "AXSearchField" || role == "AXTextArea" {
-                    out.append(Item(element: e, role: role, label: String(l.prefix(80)), frame: f))
+                    let it = Item(element: e, role: role, label: String(l.prefix(80)), frame: f, inPage: nowInPage)
+                    if nowInPage { page.append(it) } else { chrome.append(it) }
                 }
             }
-            if let kids = attr(e, kAXChildrenAttribute) as? [AXUIElement] { queue.append(contentsOf: kids) }
+            if let kids = attr(e, kAXChildrenAttribute) as? [AXUIElement] {
+                queue.append(contentsOf: kids.map { ($0, nowInPage) })
+            }
         }
-        return out
+        return page + chrome
     }
 
     /// The text the model reads in `look`: one line per element, numbered.
@@ -111,7 +117,7 @@ enum AX {
             let x = Int((it.center.x - screen.minX) / screen.width * 1000)
             let y = Int((it.center.y - screen.minY) / screen.height * 1000)
             let short = it.role.replacingOccurrences(of: "AX", with: "").lowercased()
-            return "#\(i) \(short) \"\(it.label)\" @\(x),\(y)"
+            return "#\(i) \(it.inPage ? "" : "browser-")\(short) \"\(it.label)\" @\(x),\(y)"
         }.joined(separator: "\n")
     }
 
@@ -132,6 +138,7 @@ enum AX {
             else if t.contains(l), l.count >= 3 { s = 30 } else { return 0 }
             if ["AXButton", "AXLink", "AXMenuItem", "AXTab", "AXSearchField", "AXTextField"].contains(it.role) { s += 10 }
             if it.role == "AXStaticText" { s -= 5 }
+            if it.inPage { s += 5 }
             return s
         }
         return items.map { ($0, score($0)) }.filter { $0.1 > 0 }.max { $0.1 < $1.1 }?.0

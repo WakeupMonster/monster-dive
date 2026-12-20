@@ -43,7 +43,11 @@ enum Tools {
         var ok: Bool { !text.hasPrefix("error") }
     }
 
+    /// When the last page or app was opened, so `look` waits for it to load.
+    static var lastNavigation = Date.distantPast
+
     static func run(_ name: String, _ a: [String: Any]) async -> Result {
+        if ["open_app", "open_url", "search"].contains(name) { lastNavigation = Date() }
         func s(_ k: String) -> String { (a[k] as? String) ?? (a[k].map { "\($0)" } ?? "") }
         func b(_ k: String) -> Bool { (a[k] as? Bool) ?? false }
         func n(_ k: String) -> Double? { (a[k] as? Double) ?? (a[k] as? Int).map(Double.init) }
@@ -108,10 +112,28 @@ enum Tools {
     }
 
     static func look() async -> Result {
-        let items = await MainActorHop.run { AX.items() }
+        // Just opened something: wait until the window stops changing
+        // (at least 0.8 s after opening, at most 3.5 s).
+        let since = Date().timeIntervalSince(lastNavigation)
+        var items: [AX.Item] = []
+        if since < 3.5 {
+            if since < 0.8 { try? await Task.sleep(nanoseconds: UInt64((0.8 - since) * 1e9)) }
+            var previous = -1
+            let stop = lastNavigation.addingTimeInterval(3.5)
+            while Date() < stop {
+                items = await MainActorHop.run { AX.items() }
+                let pageCount = items.filter(\.inPage).count
+                if pageCount > 3 && pageCount == previous { break }
+                previous = pageCount
+                try? await Task.sleep(nanoseconds: 300_000_000)
+            }
+            Trace.log("look_waited", ["ms": Int(Date().timeIntervalSince(lastNavigation) * 1000), "page_items": items.filter(\.inPage).count])
+        } else {
+            items = await MainActorHop.run { AX.items() }
+        }
         AX.lastItems = items
         let app = NSWorkspace.shared.frontmostApplication?.localizedName ?? "unknown"
-        let text = "Front app: \(app). Elements (number, kind, name, position on 0-1000 grid):\n"
+        let text = "Front app: \(app). Elements (number, kind, name, position on 0-1000 grid). Page content comes first; browser- items are the browser's own tabs and buttons:\n"
             + (items.isEmpty ? "(no accessible elements; use the screenshot)" : AX.describe(items, screen: Screen.bounds))
         return Result(text: text, jpeg: await Screen.jpeg())
     }

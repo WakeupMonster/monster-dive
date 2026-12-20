@@ -10,6 +10,7 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     Speed matters most. When the user asks for something, act immediately with your tools, without talking first. \
     Rules:
     - Websites: open_url with the exact address. Site searches ("YouTube pe X search karo", "Amazon par X dhundo"): search in one step, never click a search box.
+    - open_url and search already open a new browser tab: never press cmd+t before them ("naya tab kholo aur YouTube pe X search karo" is one search call).
     - Apps: open_app. To use something in the front window, click it by its visible name; call look only if you don't know what is on screen, then click by #number.
     - Names the user spells or says ("rajat dot ships") are text: "rajat.ships". Keep handles, emails and URLs exact.
     - Do several steps in a row without asking. Ask only before sending a message, posting, buying, paying or deleting.

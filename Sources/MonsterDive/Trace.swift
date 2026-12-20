@@ -41,7 +41,7 @@ enum Trace {
 
     private static func clip(_ row: [String: Any]) -> [String: Any] {
         row.mapValues { v in
-            if let s = v as? String, s.count > 2000 { return String(s.prefix(2000)) + "…" }
+            if let s = v as? String, s.count > 8000 { return String(s.prefix(8000)) + "…" }
             return v
         }
     }
