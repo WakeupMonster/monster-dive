@@ -1,0 +1,139 @@
+import AppKit
+import AVFoundation
+import Carbon
+import SwiftUI
+
+@main
+struct Main {
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        app.run()
+    }
+}
+
+/// A panel that floats over everything and never becomes key, so the app
+/// you are working in keeps its focus while Monster Dive acts.
+final class PillPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    static weak var shared: AppDelegate?
+    let controller = Controller()
+    var panel: PillPanel!
+    var status: NSStatusItem!
+    var settings: NSWindow?
+    var hotKey: EventHotKeyRef?
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        AppDelegate.shared = self
+        Trace.log("app_start", ["version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev",
+                                "ax": AX.trusted, "screen": Screen.canCapture])
+        makePanel()
+        makeMenu()
+        registerHotKey()
+        askPermissions()
+        startDevInbox()
+        if !controller.hasKey { openSettings() }
+    }
+
+    func makePanel() {
+        let host = NSHostingView(rootView: PillView(c: controller))
+        let size = NSSize(width: 400, height: 76)
+        panel = PillPanel(contentRect: NSRect(origin: .zero, size: size),
+                          styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.contentView = host
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.isMovableByWindowBackground = true
+        if let screen = NSScreen.main {
+            let f = screen.visibleFrame
+            panel.setFrameOrigin(NSPoint(x: f.midX - size.width / 2, y: f.maxY - size.height - 6))
+        }
+        panel.orderFrontRegardless()
+    }
+
+    func makeMenu() {
+        status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        status.button?.title = "👾"
+        let m = NSMenu()
+        m.addItem(withTitle: "Talk / Stop  (⌥Space)", action: #selector(toggle), keyEquivalent: "")
+        m.addItem(withTitle: "Show or hide the pill", action: #selector(togglePill), keyEquivalent: "")
+        m.addItem(.separator())
+        m.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        m.addItem(withTitle: "Show trace log", action: #selector(showLog), keyEquivalent: "")
+        m.addItem(.separator())
+        m.addItem(withTitle: "Quit Monster Dive", action: #selector(quit), keyEquivalent: "q")
+        for i in m.items { i.target = self }
+        status.menu = m
+    }
+
+    @objc func toggle() { controller.toggle() }
+    @objc func togglePill() { panel.isVisible ? panel.orderOut(nil) : panel.orderFrontRegardless() }
+    @objc func showLog() { NSWorkspace.shared.activateFileViewerSelecting([Trace.file]) }
+    @objc func quit() { controller.stop(); NSApp.terminate(nil) }
+
+    @objc func openSettings() {
+        if settings == nil {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 470),
+                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            w.title = "Monster Dive Settings"
+            w.contentView = NSHostingView(rootView: SettingsView(c: controller))
+            w.isReleasedWhenClosed = false
+            w.center()
+            settings = w
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        settings?.makeKeyAndOrderFront(nil)
+    }
+
+    func askPermissions() {
+        if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+            AVCaptureDevice.requestAccess(for: .audio) { ok in Trace.log("mic_permission", ["granted": ok]) }
+        }
+        if !AX.trusted {
+            let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            _ = AXIsProcessTrustedWithOptions(opts)
+        }
+        if !Screen.canCapture { CGRequestScreenCaptureAccess() }
+    }
+
+    /// ⌥Space starts or stops a voice session from any app.
+    func registerHotKey() {
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+            DispatchQueue.main.async { AppDelegate.shared?.controller.toggle() }
+            return noErr
+        }, 1, &spec, nil, nil)
+        let id = EventHotKeyID(signature: OSType(0x4D444956), id: 1) // "MDIV"
+        let status = RegisterEventHotKey(UInt32(kVK_Space), UInt32(optionKey), id, GetApplicationEventTarget(), 0, &hotKey)
+        Trace.log("hotkey", ["registered": status == noErr])
+    }
+
+    /// Development only, off unless turned on with
+    /// `defaults write ai.wakeupmonster.dive devInbox -bool true`:
+    /// a line written to ~/Library/Application Support/Monster Dive/inbox.txt
+    /// is sent as a typed request, so tasks can be tested without speaking.
+    func startDevInbox() {
+        guard UserDefaults.standard.bool(forKey: "devInbox") else { return }
+        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Monster Dive")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        let inbox = dir.appendingPathComponent("inbox.txt")
+        Trace.log("dev_inbox_on")
+        Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            guard let text = try? String(contentsOf: inbox, encoding: .utf8),
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            try? FileManager.default.removeItem(at: inbox)
+            Task { @MainActor in self?.controller.typed(text.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        }
+    }
+}

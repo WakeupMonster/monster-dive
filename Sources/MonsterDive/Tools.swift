@@ -1,0 +1,125 @@
+import AppKit
+
+/// What the voice model can do. Each tool is one fast, direct step.
+enum Tools {
+    static func obj(_ props: [String: [String: Any]], required: [String]) -> [String: Any] {
+        ["type": "object", "properties": props, "required": required]
+    }
+    static let str: [String: Any] = ["type": "string"]
+
+    static let declarations: [[String: Any]] = [
+        ["name": "open_app",
+         "description": "Open or switch to a Mac app by name (Chrome, Notes, Settings, WhatsApp...). If no such app exists it opens the matching website.",
+         "parametersJsonSchema": obj(["name": str], required: ["name"])],
+        ["name": "open_url",
+         "description": "Open a web address in the browser. Use for any website. Optional browser: Chrome, Safari, Arc, Brave.",
+         "parametersJsonSchema": obj(["url": str, "browser": str], required: ["url"])],
+        ["name": "search",
+         "description": "Search a site directly in one step: youtube, google, amazon, flipkart, instagram, maps, wikipedia, github, reddit, x, linkedin, spotify, gmail, images, news, swiggy, zomato. Always use this instead of clicking a search box.",
+         "parametersJsonSchema": obj(["site": str, "query": str, "browser": str], required: ["site", "query"])],
+        ["name": "look",
+         "description": "See the screen: returns a numbered list of the front window's buttons, links and fields with positions on a 0-1000 grid, plus a screenshot. Call it only when you need to find something on the screen.",
+         "parametersJsonSchema": obj([:], required: [])],
+        ["name": "click",
+         "description": "Click a button, link, tab, menu or field in the front window, by its visible name (\"Subscribe\", \"Compose\") or by number from the last look (\"#12\").",
+         "parametersJsonSchema": obj(["target": str, "double": ["type": "boolean"]], required: ["target"])],
+        ["name": "click_at",
+         "description": "Click a point on the screenshot from look, on a 0-1000 grid. Only when click by name cannot find it.",
+         "parametersJsonSchema": obj(["x": ["type": "number"], "y": ["type": "number"], "double": ["type": "boolean"]], required: ["x", "y"])],
+        ["name": "type_text",
+         "description": "Type text where the cursor is. Optional into: the name of a field to click first. submit true presses Return after.",
+         "parametersJsonSchema": obj(["text": str, "into": str, "submit": ["type": "boolean"]], required: ["text"])],
+        ["name": "press_keys",
+         "description": "Press a key or shortcut, e.g. return, escape, cmd+t, cmd+w, cmd+l, space, down.",
+         "parametersJsonSchema": obj(["keys": str], required: ["keys"])],
+        ["name": "scroll",
+         "description": "Scroll the front window. direction up or down, amount in screens (default 1).",
+         "parametersJsonSchema": obj(["direction": str, "amount": ["type": "number"]], required: ["direction"])],
+    ]
+
+    struct Result {
+        var text: String
+        var jpeg: Data? = nil
+        var ok: Bool { !text.hasPrefix("error") }
+    }
+
+    static func run(_ name: String, _ a: [String: Any]) async -> Result {
+        func s(_ k: String) -> String { (a[k] as? String) ?? (a[k].map { "\($0)" } ?? "") }
+        func b(_ k: String) -> Bool { (a[k] as? Bool) ?? false }
+        func n(_ k: String) -> Double? { (a[k] as? Double) ?? (a[k] as? Int).map(Double.init) }
+        let needsAX: Set<String> = ["click", "click_at", "type_text", "press_keys", "scroll", "look"]
+        if needsAX.contains(name) && !AX.trusted {
+            return Result(text: "error: Monster Dive needs Accessibility permission (System Settings > Privacy & Security > Accessibility). Tell the user.")
+        }
+        switch name {
+        case "open_app":
+            return Result(text: await Apps.open(s("name")))
+        case "open_url":
+            return Result(text: await Apps.openURL(s("url"), browser: s("browser")))
+        case "search":
+            return Result(text: await Apps.search(site: s("site"), query: s("query"), browser: s("browser")))
+        case "look":
+            return await look()
+        case "click":
+            return await MainActorHop.run { click(s("target"), double: b("double")) }
+        case "click_at":
+            guard let x = n("x"), let y = n("y") else { return Result(text: "error: x and y needed") }
+            let r = Screen.bounds
+            let p = CGPoint(x: r.minX + x / 1000 * r.width, y: r.minY + y / 1000 * r.height)
+            Input.click(p, double: b("double"))
+            return Result(text: "clicked at \(Int(x)),\(Int(y))")
+        case "type_text":
+            if !s("into").isEmpty {
+                let r = click(s("into"), double: false)
+                if !r.ok { return r }
+                try? await Task.sleep(nanoseconds: 120_000_000)
+            }
+            Input.type(s("text"))
+            if b("submit") { usleep(40_000); _ = Input.press("return") }
+            return Result(text: "typed \(s("text").count) characters" + (b("submit") ? " and pressed return" : ""))
+        case "press_keys":
+            if let err = Input.press(s("keys")) { return Result(text: "error: \(err)") }
+            return Result(text: "pressed \(s("keys"))")
+        case "scroll":
+            let screens = n("amount") ?? 1
+            let lines = Int(screens * 15) * (s("direction").lowercased().hasPrefix("u") ? -1 : 1)
+            Input.scroll(lines: lines)
+            return Result(text: "scrolled \(s("direction"))")
+        default:
+            return Result(text: "error: unknown tool \(name)")
+        }
+    }
+
+    static func click(_ target: String, double: Bool) -> Result {
+        let t = target.trimmingCharacters(in: .whitespaces)
+        if t.hasPrefix("#"), let i = Int(t.dropFirst()), i >= 0, i < AX.lastItems.count {
+            let it = AX.lastItems[i]
+            if double { Input.click(it.center, double: true); return Result(text: "double-clicked \"\(it.label)\"") }
+            return Result(text: AX.activate(it))
+        }
+        let items = AX.items()
+        guard let it = AX.find(t, in: items) else {
+            AX.lastItems = items
+            let names = items.prefix(40).map { "\"\($0.label)\"" }.filter { $0 != "\"\"" }.joined(separator: ", ")
+            return Result(text: "error: nothing called \"\(t)\" in the front window. Visible: \(names). Call look to see the screen.")
+        }
+        if double { Input.click(it.center, double: true); return Result(text: "double-clicked \"\(it.label)\"") }
+        return Result(text: AX.activate(it))
+    }
+
+    static func look() async -> Result {
+        let items = await MainActorHop.run { AX.items() }
+        AX.lastItems = items
+        let app = NSWorkspace.shared.frontmostApplication?.localizedName ?? "unknown"
+        let text = "Front app: \(app). Elements (number, kind, name, position on 0-1000 grid):\n"
+            + (items.isEmpty ? "(no accessible elements; use the screenshot)" : AX.describe(items, screen: Screen.bounds))
+        return Result(text: text, jpeg: await Screen.jpeg())
+    }
+}
+
+/// Accessibility calls are safest on one thread.
+enum MainActorHop {
+    static func run<T>(_ body: @escaping () -> T) async -> T {
+        await withCheckedContinuation { c in DispatchQueue.main.async { c.resume(returning: body()) } }
+    }
+}
