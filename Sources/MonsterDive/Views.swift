@@ -77,7 +77,9 @@ struct PillView: View {
 struct SettingsView: View {
     @ObservedObject var c: Controller
     @State private var key = ""
-    @State private var saved = false
+    @State private var reveal = false
+    @State private var note = ""
+    @State private var refresh = false
     @AppStorage(Controller.modelKey) private var model = Controller.defaultModel
     @AppStorage(Controller.voiceKey) private var voice = Controller.defaultVoice
     let voices = ["Kore", "Aoede", "Leda", "Zephyr", "Puck", "Charon", "Fenrir", "Orus"]
@@ -85,17 +87,27 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section("Gemini") {
-                SecureField("Gemini API key", text: $key)
                 HStack {
-                    Button("Save key") {
-                        let k = key.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !k.isEmpty else { return }
-                        Keychain.save(Controller.keyAccount, k); key = ""; saved = true
+                    if reveal {
+                        TextField("Gemini API key (starts with AIza…)", text: $key)
+                    } else {
+                        SecureField("Gemini API key (starts with AIza…)", text: $key)
                     }
-                    if c.hasKey || saved { Text("Key saved in Keychain").foregroundStyle(.secondary) }
-                    Spacer()
-                    Button("Remove") { Keychain.delete(Controller.keyAccount); saved = false }
+                    Button { reveal.toggle() } label: { Image(systemName: reveal ? "eye.slash" : "eye") }
+                        .buttonStyle(.borderless).help(reveal ? "Hide the key" : "Show the key")
                 }
+                HStack {
+                    Button("Paste") {
+                        key = (NSPasteboard.general.string(forType: .string) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        note = key.isEmpty ? "The clipboard has no text. Copy the key first." : "Pasted \(key.count) characters. Click Save key."
+                    }
+                    Button("Save key") { save() }.keyboardShortcut(.defaultAction)
+                    Spacer()
+                    Button("Remove") { Keychain.delete(Controller.keyAccount); note = "Key removed."; refresh.toggle() }
+                }
+                Text(note.isEmpty ? (c.hasKey ? "A key is saved in the Keychain." : "No key saved yet.") : note)
+                    .font(.caption).foregroundStyle(note.hasPrefix("Saved") || (note.isEmpty && c.hasKey) ? .green : .secondary)
+                    .id(refresh)
                 TextField("Live model", text: $model)
                 Picker("Voice", selection: $voice) { ForEach(voices, id: \.self) { Text($0) } }
             }
@@ -121,6 +133,19 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .frame(width: 460, height: 470)
+    }
+
+    func save() {
+        let k = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !k.isEmpty else { note = "The field is empty. Click Paste, or press ⌘V in the field."; return }
+        if Keychain.save(Controller.keyAccount, k) {
+            key = ""
+            note = "Saved. Press ⌥Space and talk." + (k.hasPrefix("AIza") ? "" : " (This doesn't look like a Gemini key: they usually start with AIza.)")
+            Trace.log("key_saved", ["length": k.count])
+        } else {
+            note = "Couldn't save to the Keychain. Try again."
+        }
+        refresh.toggle()
     }
 
     func row(_ title: String, ok: Bool, fix: @escaping () -> Void) -> some View {
