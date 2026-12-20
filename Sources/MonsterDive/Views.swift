@@ -60,10 +60,21 @@ struct PillView: View {
         return title
     }
 
+    @AppStorage(Controller.skinKey) private var skinName = "bit"
+
+    @ViewBuilder var character: some View {
+        let skin = Skin(rawValue: skinName) ?? .bit
+        if skin == .bit {
+            BitView(mood: mood, level: c.level, scale: 1.1)
+        } else {
+            SkinView(skin: skin, mood: mood, level: c.level, cell: 3.2)
+        }
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Color.clear.frame(width: 300 - 26 - 8)
-            BitView(mood: mood, level: c.level, scale: 1.1)
+            character
                 .padding(.top, 5)
                 .offset(y: mood == .done ? -3 : 0)
                 .animation(.spring(response: 0.25, dampingFraction: 0.45), value: mood == .done)
@@ -210,6 +221,7 @@ struct SettingsView: View {
     @AppStorage(Controller.voiceKey) private var voice = Controller.defaultVoice
     @AppStorage(Controller.callMeKey) private var callMe = "Sir"
     @AppStorage(Controller.languageKey) private var language = "auto"
+    @AppStorage(Controller.skinKey) private var skinName = "bit"
 
     static let voices: [(String, String)] = [
         ("Charon", "Deep, calm male · the Jarvis pick"), ("Orus", "Firm, steady male"),
@@ -225,6 +237,13 @@ struct SettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 header
+                section("Character") {
+                    HStack(spacing: 12) {
+                        ForEach(Skin.allCases) { k in skinCard(k) }
+                    }
+                    Text((Skin(rawValue: skinName) ?? .bit).blurb + ". Picking one also picks its voice; change the voice below if you like.")
+                        .font(.caption).foregroundStyle(Self.dim)
+                }
                 section("Voice") {
                     VStack(spacing: 6) {
                         ForEach(Self.voices, id: \.0) { v in voiceRow(v.0, v.1) }
@@ -331,6 +350,25 @@ struct SettingsView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 14).fill(Self.card))
+    }
+
+    func skinCard(_ k: Skin) -> some View {
+        let on = skinName == k.rawValue
+        return Button { skinName = k.rawValue; voice = k.voice } label: {
+            VStack(spacing: 6) {
+                Group {
+                    if k == .bit { BitView(mood: on ? .done : .idle, scale: 1.2) }
+                    else { SkinView(skin: k, mood: on ? .working : .idle, cell: 3.4) }
+                }
+                .frame(height: 64)
+                Text(k.title).font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(.white)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: 12).fill(on ? Brand.orange.opacity(0.15) : Color.white.opacity(0.04)))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(on ? Brand.orange : .clear, lineWidth: 2))
+        }
+        .buttonStyle(.plain)
     }
 
     func voiceRow(_ name: String, _ desc: String) -> some View {

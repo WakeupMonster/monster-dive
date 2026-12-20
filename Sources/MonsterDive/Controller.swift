@@ -30,7 +30,8 @@ final class Controller: ObservableObject {
     private var stopAfterTurn = false
 
     static let modelKey = "model", voiceKey = "voice", keyAccount = "GEMINI_API_KEY"
-    static let callMeKey = "callMe", languageKey = "replyLanguage"
+    static let callMeKey = "callMe", languageKey = "replyLanguage", skinKey = "skin"
+    var skin: Skin { Skin(rawValue: UserDefaults.standard.string(forKey: Self.skinKey) ?? "bit") ?? .bit }
     var callMe: String { UserDefaults.standard.string(forKey: Self.callMeKey) ?? "Sir" }
     var replyLanguage: String { UserDefaults.standard.string(forKey: Self.languageKey) ?? "auto" }
     static let defaultModel = "gemini-4-live", defaultVoice = "Kore"
@@ -95,7 +96,7 @@ final class Controller: ObservableObject {
         phase = .connecting
         Trace.log("session_start", ["model": model, "voice": voice, "ax": AX.trusted, "screen": Screen.canCapture])
         let l = Live(key: key, model: model, voice: voice,
-                     persona: Live.persona(callMe: callMe, language: replyLanguage))
+                     persona: Live.persona(callMe: callMe, language: replyLanguage) + "\n" + skin.persona(name: callMe.isEmpty ? "Sir" : callMe))
         live = l
         l.onState = { [weak self] s in
             guard let self else { return }
