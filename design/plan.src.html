@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dive design plan</title>
-<meta name="claude:search" content="A design plan for a Mac voice assistant called Dive that clicks and types for you. It shows a live mock-up of the floating status pill in each state, the new cursor with its dive arc and click ripple, a board of nine logo ideas, and the cost per task measured from real runs. Dark ink and orange on white, like a product spec sheet.">
+<meta name="claude:search" content="A design plan for a Mac voice assistant called Dive that clicks and types for you. It shows a live mock-up of the floating status pill in each state, the new cursor with its dive arc and click ripple, twelve realistic animated app icon options with a small-size test, and the cost per task measured from real runs. Dark ink and orange on white, like a product spec sheet.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -80,6 +80,35 @@ p{margin:.3em 0 .8em;max-width:68ch}
 small{color:var(--soft);font-size:13px}
 table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:600}
 .alt{background:var(--panel)}
+
+.icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,170px),1fr));gap:18px;margin-top:16px}
+.ic{position:relative;border-radius:22px;overflow:hidden;background:#eceae7;cursor:pointer;outline:none}
+.ic:focus-visible{box-shadow:0 0 0 3px var(--or)}
+.ic img{width:100%;display:block;transition:transform .6s cubic-bezier(.2,.8,.2,1)}
+.ic .fx{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.ic .sheen{position:absolute;top:-20%;bottom:-20%;width:35%;left:-60%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.55),transparent);transform:skewX(-18deg)}
+.ic.play .sheen{animation:sheen 1.6s ease-in-out}
+.ic.play img{transform:scale(1.04) translateY(-2%)}
+.ic .rip{position:absolute;width:22%;aspect-ratio:1;border-radius:50%;border:2px solid rgba(255,98,36,.9);transform:translate(-50%,-50%) scale(.2);opacity:0}
+.ic.play .rip{animation:rip 1.4s ease-out .25s 2}
+.ic.play .rip.b{animation-delay:.6s}
+.ic .glow{position:absolute;width:40%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,rgba(255,140,60,.75),transparent 70%);transform:translate(-50%,-50%);opacity:0}
+.ic.play .glow{animation:glow 1.6s ease-in-out 2}
+.ic .bead{position:absolute;width:7%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffd2b8,#ff6224 55%,#c33b08);box-shadow:0 0 10px rgba(255,98,36,.8);offset-rotate:0deg;opacity:0}
+.ic.play .bead{animation:bead 1.1s cubic-bezier(.5,0,.9,.6) forwards}
+.ic .cap{position:absolute;left:10px;bottom:8px;font:600 13px Inter;color:#16110e;background:rgba(255,255,255,.8);padding:2px 8px;border-radius:999px}
+.ic.dark .cap{background:rgba(22,17,14,.75);color:#fff}
+.ic .top{position:absolute;right:10px;top:8px;font:600 12px Inter;color:#fff;background:var(--or);padding:2px 8px;border-radius:999px}
+@keyframes sheen{to{left:130%}}
+@keyframes rip{0%{transform:translate(-50%,-50%) scale(.2);opacity:1}100%{transform:translate(-50%,-50%) scale(2.2);opacity:0}}
+@keyframes glow{0%,100%{opacity:0}45%{opacity:1}}
+@keyframes bead{0%{opacity:1;offset-distance:0%}95%{opacity:1}100%{opacity:0;offset-distance:100%}}
+.sizes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px}
+.sizes>div{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap}
+.sizes img{border-radius:22%;display:block}
+.sizes .mb{background:#1d1d1f;border-radius:6px;padding:4px 7px;display:flex;align-items:center}
+.sizes b{width:100%;font-family:"Inter Tight";font-size:15px}
+@media(prefers-reduced-motion:reduce){.ic *{animation:none!important}.ic img{transition:none}}
 @media(prefers-reduced-motion:reduce){.wave i,.ring{animation:none}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -89,11 +118,11 @@ table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;p
 <h1>Dive: one quiet pill, one fast cursor</h1>
 <p class="lede">The plan for Monster Dive's look, for your OK before I build it. The app becomes simply <b>Dive</b> on screen. It drops the monster and gets a calm dark pill with a live waveform, plus its own orange cursor that arcs to its target and ripples where it clicks. Nothing changes until you approve.</p>
 <div class="ask">
- <div><b>Pick a logo</b>From the board below. My pick is #4, the dive arc.</div>
+ <div><b>Pick an icon</b>From the 12 realistic icons below. My pick is A1, the Liquid Glass arc.</div>
  <div><b>Approve the pill and cursor</b>Try every state in the mock-up below.</div>
  <div><b>Name on screen</b>"Dive", with Monster Dive kept as the full app name?</div>
 </div>
-<nav class="scroll" style="margin-top:22px"><a href="#look">The new look</a><a href="#logo">Logo ideas</a><a href="#changes">What changes</a><a href="#cost">Cost per task</a><a href="#control">Talking and stopping</a><a href="#refs">Research</a></nav>
+<nav class="scroll" style="margin-top:22px"><a href="#look">The new look</a><a href="#logo">Icon options</a><a href="#changes">What changes</a><a href="#cost">Cost per task</a><a href="#control">Talking and stopping</a><a href="#refs">Research</a></nav>
 
 <div class="stage" id="look" aria-label="Mock-up of the Dive pill and cursor over a browser window">
  <div class="menubar"><b></b><b>Chrome</b><span>File</span><span>Edit</span><span>View</span><div class="mk"><span id="mbicon"></span><span>Sun 20 Dec 10:40</span></div></div>
@@ -110,21 +139,24 @@ table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;p
 </div></section>
 
 <section class="band alt" id="logo"><div class="wrap">
-<h2>Logo: the dive arc lands on a click</h2>
-<p>I generated one board of 9 ideas (1 Higgsfield credit). Each follows what the big AI marks do: Claude's spark, ChatGPT's knot, Gemini's four-point star and Perplexity's asterisk are all one simple geometric symbol, flat, readable at 16 px, with no face or 3D. Ours keep to Wakeup Monster's orange and ink.</p>
-<div class="board">
- <img alt="Board of nine logo ideas for Dive: 1 cursor diving into ripples, 2 orange circle with cursor cut out, 3 droplet with cursor tip, 4 dotted arc landing on a dot, 5 four-point star with long bottom point, 6 letter D from a cursor, 7 ripple rings around an arrow, 8 abstract diving bird, 9 arrow in a rounded square" src="data:image/jpeg;base64,__LOGO__">
- <div class="pick">
-  <h3>My ranking</h3>
-  <ol>
-   <li><b>#4 Dive arc.</b> A path that lands on a click: speed plus precision, which is the product's promise. Nobody in AI uses it, and it animates naturally, since the cursor flies the same arc on screen.</li>
-   <li><b>#1 Cursor into ripples.</b> The clearest "dive". Busier at 16 px.</li>
-   <li><b>#2 Circle with cursor cut-out.</b> The strongest app icon, but close to many generic "pointer" icons.</li>
-  </ol>
-  <p><b>Skip:</b> #5 reads as Gemini's star, #7 as a power button, #3 as a leaf.</p>
-  <p>After you pick, I'll redraw it by hand as a clean vector (SVG) for the app icon, menu bar and cursor. The board is a sketch, not final art.</p>
- </div>
+<h2>Logo, round 2: real Mac app icons, animated</h2>
+<p>Round 1 looked flat and generated, so this round is 12 icons rendered like shipped macOS apps: Liquid Glass, metal, clay, obsidian, ceramic, paper. Each one moves here in code (light, ripples, glow), the way it will move in the app. Hover or tap any icon to play it. Made on Nano Banana Pro, 2 boards, 4 credits.</p>
+<div class="icons" id="icons"></div>
+<h3 style="margin-top:28px">Does it survive small sizes?</h3>
+<p>A real icon has to read in the Dock and as a 16 px menu bar mark. My top four, at the sizes macOS uses:</p>
+<div class="sizes" id="sizes"></div>
+<div class="pick" style="margin-top:22px">
+ <h3>My ranking</h3>
+ <ol>
+  <li><b>A1 Liquid Glass arc.</b> Native to macOS 26 glass. Its bead arc is exactly how our cursor will fly, so the icon and the product move the same way. The arc alone works as the menu bar mark.</li>
+  <li><b>A5 Obsidian comet.</b> Speed in one stroke, premium and dark. The strongest at Dock size, and the comet makes a great loading animation.</li>
+  <li><b>B1 Kingfisher.</b> The best story: the kingfisher is nature's fastest, most precise diver. Memorable, but the bird is too detailed at 16 px, so the menu bar would need a simplified bird.</li>
+  <li><b>A2 Molten orb.</b> Rich, but Skydive's identity is already an orb and the plain cursor is generic.</li>
+ </ol>
+ <p><b>Skip:</b> A3 is too busy when small, A4 and A6 are generic, B3 is retro and off-brand, B4 reads as a loading spinner, B5 as a settings button, and B6's "D" is hard to read.</p>
+ <p>After you pick, I'll rebuild the chosen one as layered artwork in Apple's Icon Composer (light, dark and tinted versions) and use its shape for the menu bar icon and the cursor's flight.</p>
 </div>
+<details style="margin-top:18px"><summary>Round 1 (flat marks, replaced)</summary><img src="logo-board-v1.jpg" alt="Round 1 board of nine flat logo marks" style="max-width:640px;width:100%;border-radius:12px;margin-top:10px"></details>
 </div></section>
 
 <section class="band" id="changes"><div class="wrap">
@@ -222,6 +254,35 @@ function show(k){
 Object.keys(states).forEach(k=>document.getElementById('s-'+k).addEventListener('click',()=>show(k)));
 const ro=new ResizeObserver(()=>{const on=document.querySelector('.states [aria-pressed=true]');show(on?on.id.slice(2):'act')});ro.observe(document.getElementById('look'));
 show('act');
+
+
+const icons=[
+ ['A1','Liquid Glass arc',1,0,{bead:'M18% 22% C 40% 2%, 60% 20%, 56% 66%',rip:[56,68]}],
+ ['A2','Molten orb',0,1,{glow:[52,50]}],
+ ['A3','Metal splash',0,1,{rip:[60,64]}],
+ ['A4','Clay ripple',0,0,{rip:[47,52]}],
+ ['A5','Obsidian comet',2,1,{glow:[64,70],rip:[64,72]}],
+ ['A6','Glass droplet',0,0,{glow:[50,56]}],
+ ['B1','Kingfisher',3,1,{rip:[66,80]}],
+ ['B2','Speed arrow',0,0,{}],
+ ['B3','Retro CRT',0,0,{glow:[52,44]}],
+ ['B4','Ink brush',0,0,{rip:[62,30]}],
+ ['B5','Soft button',0,0,{glow:[50,50],rip:[50,50]}],
+ ['B6','Glass D',0,1,{glow:[62,66]}]];
+const pct=v=>v+'%';
+document.getElementById('icons').innerHTML=icons.map(([id,name,rank,dark,fx])=>{
+ let o='<div class="sheen"></div>';
+ if(fx.glow)o+=`<div class="glow" style="left:${pct(fx.glow[0])};top:${pct(fx.glow[1])}"></div>`;
+ if(fx.rip)o+=`<div class="rip" style="left:${pct(fx.rip[0])};top:${pct(fx.rip[1])}"></div><div class="rip b" style="left:${pct(fx.rip[0])};top:${pct(fx.rip[1])}"></div>`;
+ if(fx.bead)o+='<div class="bead" data-path="1"></div>';
+ return `<div class="ic${dark?' dark':''}" tabindex="0" role="button" aria-label="Play ${id} ${name}" data-id="${id}"><img src="icons/${id}.jpg" alt="${id} ${name} app icon" loading="lazy"><div class="fx">${o}</div><span class="cap">${id} · ${name}</span>${rank?`<span class="top">Top ${rank}</span>`:''}</div>`}).join('');
+function fitBead(el){const b=el.querySelector('.bead');if(!b)return;const w=el.clientWidth;const p=`path('M${.18*w} ${.22*w} C ${.40*w} ${.02*w}, ${.62*w} ${.18*w}, ${.555*w} ${.66*w}')`;b.style.offsetPath=p;b.style.left='0';b.style.top='0';b.style.marginLeft=-(.035*w)+'px';b.style.marginTop=-(.035*w)+'px'}
+function play(el){fitBead(el);el.classList.remove('play');void el.offsetWidth;el.classList.add('play')}
+document.querySelectorAll('.ic').forEach(el=>{el.addEventListener('mouseenter',()=>play(el));el.addEventListener('click',()=>play(el));el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();play(el)}})});
+let k=0;const all=[...document.querySelectorAll('.ic')];
+if(!matchMedia('(prefers-reduced-motion: reduce)').matches)setInterval(()=>{play(all[k%all.length]);k++},1300);
+const top4=[['A1','Liquid Glass arc'],['A5','Obsidian comet'],['B1','Kingfisher'],['A2','Molten orb']];
+document.getElementById('sizes').innerHTML=top4.map(([id,n])=>`<div><b>${id} · ${n}</b><img src="icons/${id}.jpg" width="128" height="128" alt="${id} at 128 px"><img src="icons/${id}.jpg" width="64" height="64" alt="${id} at 64 px"><img src="icons/${id}.jpg" width="32" height="32" alt="${id} at 32 px"><span class="mb"><img src="icons/${id}.jpg" width="16" height="16" alt="${id} at 16 px" style="border-radius:4px"></span></div>`).join('');
 
 const bars=[['Calculator, this morning',37069,0],['Calculator, now',7259,1],['YouTube + first video, this morning',75000,0],['YouTube + first video, now',21000,1]];
 const max=75000;

@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dive design plan</title>
+<meta name="claude:search" content="A design plan for a Mac voice assistant called Dive that clicks and types for you. It shows a live mock-up of the floating status pill in each state, the new cursor with its dive arc and click ripple, twelve realistic animated app icon options with a small-size test, and the cost per task measured from real runs. Dark ink and orange on white, like a product spec sheet.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f0d0c);--ink:light-dark(#16110e,#f4efe9);--soft:light-dark(#5c524b,#b3a79d);--line:light-dark(#e7e1db,#2b2420);--panel:light-dark(#f6f3f0,#1a1613);--or:#ff6224;--or2:light-dark(#d9480f,#ff7a40)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,60px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.08;margin:0 0 .4em}
+h1{font-size:clamp(32px,5vw,50px);font-weight:700}
+h2{font-size:clamp(24px,3vw,32px);font-weight:700}
+h3{font-size:19px;font-weight:600}
+p{margin:.3em 0 .8em;max-width:68ch}
+.lede{font-size:18px;color:var(--soft)}
+.scroll{display:flex;gap:18px;overflow-x:auto;padding:10px 0;border-bottom:1px solid var(--line);font-size:15px}
+.scroll a{color:var(--soft);text-decoration:none;flex:none}.scroll a:hover{color:var(--ink)}
+.ask{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px;margin-top:18px}
+.ask div{background:var(--panel);border-radius:14px;padding:14px 16px}
+.ask b{display:block;font-family:"Inter Tight";font-size:17px}
+/* stage */
+.stage{position:relative;border-radius:22px;overflow:hidden;min-height:440px;margin-top:22px;
+ background:linear-gradient(160deg,#2a2f3a,#3d3530);}
+.stage .menubar{height:26px;background:rgba(255,255,255,.12);display:flex;align-items:center;gap:14px;padding:0 14px;color:#fff;font-size:12px}
+.stage .menubar .mk{margin-left:auto;display:flex;gap:10px;align-items:center}
+.win{position:absolute;left:6%;right:6%;top:96px;bottom:26px;background:#fbfaf9;border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.35);overflow:hidden}
+.win .bar{height:34px;background:#ece9e6;display:flex;align-items:center;gap:7px;padding:0 12px}
+.win .bar i{width:11px;height:11px;border-radius:50%;background:#d8d3ce;display:block}
+.win .url{margin-left:14px;background:#fff;border-radius:8px;height:22px;flex:1;max-width:420px;font-size:12px;color:#6d6560;display:flex;align-items:center;padding:0 10px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;padding:22px}
+.grid div{aspect-ratio:16/10;border-radius:10px;background:#e9e4df}
+.grid div:first-child{background:#d9d1c9;outline:3px solid transparent}
+/* pill */
+.pill{position:absolute;left:50%;top:36px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;
+ background:rgba(22,17,14,.92);color:#fff;border-radius:999px;padding:8px 8px 8px 12px;min-width:min(92%,430px);
+ box-shadow:0 10px 30px rgba(0,0,0,.35),inset 0 0 0 1px rgba(255,255,255,.08);backdrop-filter:blur(14px)}
+.pill .txt{flex:1;line-height:1.25}
+.pill .txt b{display:block;font-family:"Inter Tight";font-weight:600;font-size:15px}
+.pill .txt span{font-size:12.5px;color:#c9beb4}
+.pill .stop{width:32px;height:32px;border-radius:50%;background:rgba(255,255,255,.12);display:grid;place-items:center;flex:none}
+.pill .stop i{width:10px;height:10px;border-radius:2px;background:#fff;display:block}
+.wave{display:flex;gap:3px;align-items:center;height:26px;width:34px;flex:none;justify-content:center}
+.wave i{width:3.5px;border-radius:3px;background:var(--or);height:30%;display:block;animation:w 1s ease-in-out infinite}
+.wave i:nth-child(2){animation-delay:.15s}.wave i:nth-child(3){animation-delay:.3s}.wave i:nth-child(4){animation-delay:.45s}.wave i:nth-child(5){animation-delay:.6s}
+@keyframes w{0%,100%{height:25%}50%{height:95%}}
+.keycap{font-size:11px;border:1px solid rgba(255,255,255,.25);border-radius:5px;padding:1px 6px;color:#e8ded6}
+/* cursor */
+.arc{position:absolute;inset:0;pointer-events:none}
+.ring{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border:3px solid var(--or);border-radius:50%;animation:r 1.6s ease-out infinite}
+@keyframes r{0%{transform:scale(.3);opacity:1}70%,100%{transform:scale(1.4);opacity:0}}
+.curs{position:absolute;width:26px;height:26px;filter:drop-shadow(0 3px 4px rgba(0,0,0,.35))}
+.tag{position:absolute;background:#16110e;color:#fff;font-size:12px;border-radius:8px;padding:3px 8px;white-space:nowrap}
+.states{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.states button{font:500 15px Inter;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:10px 16px;min-height:44px;cursor:pointer}
+.states button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.states button:focus-visible{outline:3px solid var(--or);outline-offset:2px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:26px;margin-top:14px}
+.cols>div{border-top:3px solid var(--ink);padding-top:12px}
+.cols ul{margin:.2em 0 0;padding-left:1.1em}.cols li{margin:.25em 0}
+.board{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:28px;align-items:start;margin-top:16px}
+.board img{width:100%;border-radius:16px;display:block;border:1px solid var(--line)}
+.pick{background:var(--panel);border-radius:16px;padding:18px}
+.pick ol{padding-left:1.2em;margin:.3em 0}.pick li{margin:.45em 0}
+@media(max-width:760px){.board{grid-template-columns:1fr}}
+.bars div{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr) auto;gap:12px;align-items:center;margin:9px 0;font-size:15px}
+.bars .t{height:22px;border-radius:6px;background:var(--line);position:relative;overflow:hidden}
+.bars .t i{position:absolute;inset:0 auto 0 0;background:var(--soft);border-radius:6px}
+.bars .t i.now{background:var(--or)}
+.big{font-family:"Inter Tight";font-size:clamp(30px,4vw,44px);font-weight:700;line-height:1}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:18px;margin:18px 0}
+.kpis div span{display:block;color:var(--soft);font-size:14px;margin-top:4px}
+small{color:var(--soft);font-size:13px}
+table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:600}
+.alt{background:var(--panel)}
+
+.icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,170px),1fr));gap:18px;margin-top:16px}
+.ic{position:relative;border-radius:22px;overflow:hidden;background:#eceae7;cursor:pointer;outline:none}
+.ic:focus-visible{box-shadow:0 0 0 3px var(--or)}
+.ic img{width:100%;display:block;transition:transform .6s cubic-bezier(.2,.8,.2,1)}
+.ic .fx{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.ic .sheen{position:absolute;top:-20%;bottom:-20%;width:35%;left:-60%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.55),transparent);transform:skewX(-18deg)}
+.ic.play .sheen{animation:sheen 1.6s ease-in-out}
+.ic.play img{transform:scale(1.04) translateY(-2%)}
+.ic .rip{position:absolute;width:22%;aspect-ratio:1;border-radius:50%;border:2px solid rgba(255,98,36,.9);transform:translate(-50%,-50%) scale(.2);opacity:0}
+.ic.play .rip{animation:rip 1.4s ease-out .25s 2}
+.ic.play .rip.b{animation-delay:.6s}
+.ic .glow{position:absolute;width:40%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,rgba(255,140,60,.75),transparent 70%);transform:translate(-50%,-50%);opacity:0}
+.ic.play .glow{animation:glow 1.6s ease-in-out 2}
+.ic .bead{position:absolute;width:7%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffd2b8,#ff6224 55%,#c33b08);box-shadow:0 0 10px rgba(255,98,36,.8);offset-rotate:0deg;opacity:0}
+.ic.play .bead{animation:bead 1.1s cubic-bezier(.5,0,.9,.6) forwards}
+.ic .cap{position:absolute;left:10px;bottom:8px;font:600 13px Inter;color:#16110e;background:rgba(255,255,255,.8);padding:2px 8px;border-radius:999px}
+.ic.dark .cap{background:rgba(22,17,14,.75);color:#fff}
+.ic .top{position:absolute;right:10px;top:8px;font:600 12px Inter;color:#fff;background:var(--or);padding:2px 8px;border-radius:999px}
+@keyframes sheen{to{left:130%}}
+@keyframes rip{0%{transform:translate(-50%,-50%) scale(.2);opacity:1}100%{transform:translate(-50%,-50%) scale(2.2);opacity:0}}
+@keyframes glow{0%,100%{opacity:0}45%{opacity:1}}
+@keyframes bead{0%{opacity:1;offset-distance:0%}95%{opacity:1}100%{opacity:0;offset-distance:100%}}
+.sizes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px}
+.sizes>div{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap}
+.sizes img{border-radius:22%;display:block}
+.sizes .mb{background:#1d1d1f;border-radius:6px;padding:4px 7px;display:flex;align-items:center}
+.sizes b{width:100%;font-family:"Inter Tight";font-size:15px}
+@media(prefers-reduced-motion:reduce){.ic *{animation:none!important}.ic img{transition:none}}
+@media(prefers-reduced-motion:reduce){.wave i,.ring{animation:none}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<section class="band"><div class="wrap">
+<h1>Dive: one quiet pill, one fast cursor</h1>
+<p class="lede">The plan for Monster Dive's look, for your OK before I build it. The app becomes simply <b>Dive</b> on screen. It drops the monster and gets a calm dark pill with a live waveform, plus its own orange cursor that arcs to its target and ripples where it clicks. Nothing changes until you approve.</p>
+<div class="ask">
+ <div><b>Pick an icon</b>From the 12 realistic icons below. My pick is A1, the Liquid Glass arc.</div>
+ <div><b>Approve the pill and cursor</b>Try every state in the mock-up below.</div>
+ <div><b>Name on screen</b>"Dive", with Monster Dive kept as the full app name?</div>
+</div>
+<nav class="scroll" style="margin-top:22px"><a href="#look">The new look</a><a href="#logo">Icon options</a><a href="#changes">What changes</a><a href="#cost">Cost per task</a><a href="#control">Talking and stopping</a><a href="#refs">Research</a></nav>
+
+<div class="stage" id="look" aria-label="Mock-up of the Dive pill and cursor over a browser window">
+ <div class="menubar"><b></b><b>Chrome</b><span>File</span><span>Edit</span><span>View</span><div class="mk"><span id="mbicon"></span><span>Sun 20 Dec 10:40</span></div></div>
+ <div class="win"><div class="bar"><i></i><i></i><i></i><div class="url">youtube.com/results?search_query=rajat.ships</div></div>
+  <div class="grid"><div id="t1"></div><div></div><div></div><div></div><div></div><div></div></div></div>
+ <div class="pill" id="pill"></div>
+ <svg class="arc" id="arc" aria-hidden="true"></svg>
+ <div id="cur"></div>
+</div>
+<div class="states" role="group" aria-label="Pill states">
+ <button id="s-idle">Idle</button><button id="s-listen">Listening</button><button id="s-think">Thinking</button><button id="s-act">Acting</button><button id="s-done">Done</button><button id="s-ask">Asking first</button>
+</div>
+<small>Mock-up in the browser. The real pill is native Swift with a frosted glass background.</small>
+</div></section>
+
+<section class="band alt" id="logo"><div class="wrap">
+<h2>Logo, round 2: real Mac app icons, animated</h2>
+<p>Round 1 looked flat and generated, so this round is 12 icons rendered like shipped macOS apps: Liquid Glass, metal, clay, obsidian, ceramic, paper. Each one moves here in code (light, ripples, glow), the way it will move in the app. Hover or tap any icon to play it. Made on Nano Banana Pro, 2 boards, 4 credits.</p>
+<div class="icons" id="icons"></div>
+<h3 style="margin-top:28px">Does it survive small sizes?</h3>
+<p>A real icon has to read in the Dock and as a 16 px menu bar mark. My top four, at the sizes macOS uses:</p>
+<div class="sizes" id="sizes"></div>
+<div class="pick" style="margin-top:22px">
+ <h3>My ranking</h3>
+ <ol>
+  <li><b>A1 Liquid Glass arc.</b> Native to macOS 26 glass. Its bead arc is exactly how our cursor will fly, so the icon and the product move the same way. The arc alone works as the menu bar mark.</li>
+  <li><b>A5 Obsidian comet.</b> Speed in one stroke, premium and dark. The strongest at Dock size, and the comet makes a great loading animation.</li>
+  <li><b>B1 Kingfisher.</b> The best story: the kingfisher is nature's fastest, most precise diver. Memorable, but the bird is too detailed at 16 px, so the menu bar would need a simplified bird.</li>
+  <li><b>A2 Molten orb.</b> Rich, but Skydive's identity is already an orb and the plain cursor is generic.</li>
+ </ol>
+ <p><b>Skip:</b> A3 is too busy when small, A4 and A6 are generic, B3 is retro and off-brand, B4 reads as a loading spinner, B5 as a settings button, and B6's "D" is hard to read.</p>
+ <p>After you pick, I'll rebuild the chosen one as layered artwork in Apple's Icon Composer (light, dark and tinted versions) and use its shape for the menu bar icon and the cursor's flight.</p>
+</div>
+<details style="margin-top:18px"><summary>Round 1 (flat marks, replaced)</summary><img src="logo-board-v1.jpg" alt="Round 1 board of nine flat logo marks" style="max-width:640px;width:100%;border-radius:12px;margin-top:10px"></details>
+</div></section>
+
+<section class="band" id="changes"><div class="wrap">
+<h2>What I'll change, piece by piece</h2>
+<div class="cols">
+ <div><h3>Pill (top centre, like Skydive)</h3><ul>
+  <li>Dark glass capsule, white text, one orange accent; it stays readable over any app.</li>
+  <li>Live 5-bar waveform while listening; it moves only with your voice.</li>
+  <li>One line of state: Listening, then the words it heard, then the action ("Searching YouTube for rajat.ships"), then "Done".</li>
+  <li>A Stop button always visible; the ⌥Space hint shown while idle.</li>
+  <li>Never takes focus, never covers the menu bar; fades to a small dot after 4 quiet seconds.</li></ul></div>
+ <div><h3>Cursor and on-screen marks</h3><ul>
+  <li>Its own orange arrow flies a short dotted arc (the logo) to the target in about 150 ms, then shows an orange ripple on the click.</li>
+  <li>A small label beside it names what it's clicking ("Subscribe").</li>
+  <li>Before a send, post, buy or delete: the target gets an orange ring and the pill asks "Send?" with a 3-second countdown.</li>
+  <li>Your own pointer is never hidden.</li></ul></div>
+ <div><h3>Everywhere else</h3><ul>
+  <li>Menu bar: the logo mark as a template icon (no emoji), with an orange dot while active.</li>
+  <li>App icon: the logo on an ink squircle.</li>
+  <li>Settings: sections for Key, Voice, Talking (push-to-talk or hands-free) and Usage this week.</li>
+  <li>Sounds: a soft tick when it starts listening and when it finishes (can be turned off).</li></ul></div>
+</div>
+</div></section>
+
+<section class="band alt" id="cost"><div class="wrap">
+<h2>A typical task now costs about 7,000–21,000 tokens, 4–5× less than this morning</h2>
+<div class="kpis">
+ <div><div class="big">5×</div><span>fewer tokens on "Calculator, 12 + 30" (37k → 7.3k)</span></div>
+ <div><div class="big">≈ ₹0.6–1.5</div><span>per task, estimated from Google's published Live rates</span></div>
+ <div><div class="big">0.3 s</div><span>from your request to the first action</span></div>
+</div>
+<div class="bars" id="bars"></div>
+<p><b>What made it expensive:</b> after <i>every</i> action, the model re-read the whole conversation (3,500–8,000 tokens each time). A 9-click task meant 9 re-reads. Screen lists also included items scrolled out of view.</p>
+<p><b>What I changed:</b> one combined answer per batch of actions; screenshots only when the button list isn't enough; only on-screen items, at most 80; push-to-talk sessions close after 45 quiet seconds, so the next request starts with an empty context.</p>
+<p><b>Next saving (not built yet):</b> the model spends 30–330 "thinking" tokens per step. Capping thinking for simple steps should cut about 10–15% more. I'll measure it before keeping it.</p>
+<small>Token counts are measured from the app's trace. Rupee figures are estimates: Google bills Live by token, about $0.75 per million text-input tokens and $12 per million audio-output tokens on recent Live models. Rates differ by model, so check Google's pricing page for the exact numbers.</small>
+</div></section>
+
+<section class="band" id="control"><div class="wrap">
+<h2>It listens only when you tell it to</h2>
+<div class="table-wrap scroll"><table class="stack">
+<thead><tr><th>You do</th><th>Dive does</th><th>Tested</th></tr></thead>
+<tbody id="ctl"></tbody></table></div>
+<p>Hands-free mode streams the microphone the whole time, and Google bills each second of audio (about 25 tokens a second). Push-to-talk sends audio only while you hold the key, so it is the default.</p>
+</div></section>
+
+<section class="band alt" id="refs"><div class="wrap">
+<h2>What the research showed</h2>
+<div class="cols">
+ <div><h3>Skydive (OpenAI, launched 14 Dec 2026)</h3><ul>
+  <li>A small window at the top centre of the screen, started with Control+Space.</li>
+  <li>Its own cursor, separate from yours; moving your mouse takes over.</li>
+  <li>Draws circles and notes on screen; a Stop button; Esc twice to stop.</li>
+  <li>Identity: a blue orb. Pauses a few seconds before sending or deleting.</li></ul>
+  <small>Sources: MacStories, DataCamp, Digital Trends and VoiceOS write-ups. No source describes its cursor's look.</small></div>
+ <div><h3>Voice UIs on Mobbin</h3><ul>
+  <li>Copilot, Grok, Mindtrip: one calm listening mark, a few words of state, one Stop.</li>
+  <li>Tines: a waveform strip with a timer. Too much for a desktop overlay.</li>
+  <li>Shopify Sidekick: a glow at the edge of the screen; nice, but it hides content.</li></ul></div>
+ <div><h3>AI logos</h3><ul>
+  <li>Claude (spark), ChatGPT (knot), Gemini (four-point star), Perplexity (asterisk): one symbol, radial or symmetric, one or two colours.</li>
+  <li>None of them is a face or a mascot. Product character comes from motion.</li></ul></div>
+</div>
+</div></section>
+
+<script>
+{
+const P=document.getElementById('pill'),A=document.getElementById('arc'),C=document.getElementById('cur'),T=document.getElementById('t1');
+const mark=(s=22,c='#ff6224')=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><g fill="${c}"><circle cx="3.5" cy="4" r="1.3"/><circle cx="7.6" cy="4.6" r="1.3"/><circle cx="11.4" cy="6.1" r="1.3"/><circle cx="14.6" cy="8.5" r="1.3"/><circle cx="17" cy="11.6" r="1.3"/><circle cx="18.3" cy="18" r="4"/></g></svg>`;
+document.getElementById('mbicon').innerHTML=mark(15,'#fff');
+const wave='<div class="wave"><i></i><i></i><i></i><i></i><i></i></div>';
+const stop='<div class="stop" title="Stop"><i></i></div>';
+const states={
+ idle:{lead:mark(),b:'Dive',s:'Hold <span class="keycap">⌥ Space</span> to talk · tap for hands-free',stop:false},
+ listen:{lead:wave,b:'Listening…',s:'“YouTube pe rajat dot ships search karo aur pehla video kholo”',stop:true},
+ think:{lead:mark(),b:'Thinking…',s:'“…aur pehla video kholo”',stop:true},
+ act:{lead:mark(),b:'Opening the first video',s:'Searched YouTube for rajat.ships',stop:true,cursor:true},
+ done:{lead:'<div style="width:26px;height:26px;border-radius:50%;background:#ff6224;display:grid;place-items:center;flex:none"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#16110e" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>',b:'Done',s:'“Ho gaya. Pehla video chal raha hai.”',stop:false},
+ ask:{lead:mark(),b:'Post this comment?',s:'“🔥” on the first reel · posting in 3 s',stop:true,ask:true}
+};
+function show(k){
+ const s=states[k];
+ P.innerHTML=s.lead+`<div class="txt"><b>${s.b}</b><span>${s.s}</span></div>`+(s.ask?'<div class="stop" style="width:auto;padding:0 12px;border-radius:999px;font-size:13px">Cancel</div>':'')+(s.stop?stop:'');
+ document.querySelectorAll('.states button').forEach(b=>b.setAttribute('aria-pressed',b.id==='s-'+k));
+ A.innerHTML='';C.innerHTML='';T.style.outlineColor='transparent';
+ if(s.cursor||s.ask){
+  const st=A.getBoundingClientRect(),tr=T.getBoundingClientRect();
+  const x2=tr.left-st.left+tr.width*.5,y2=tr.top-st.top+tr.height*.5,x1=x2+st.width*.42,y1=y2-60;
+  const cx=(x1+x2)/2,cy=Math.min(y1,y2)-70;
+  A.innerHTML=`<path d="M${x1} ${y1} Q${cx} ${cy} ${x2} ${y2}" fill="none" stroke="#ff6224" stroke-width="3" stroke-dasharray="1 9" stroke-linecap="round"/>`;
+  C.innerHTML=(s.ask?'':`<div class="ring" style="left:${x2}px;top:${y2}px"></div>`)+`<svg class="curs" style="left:${x2-3}px;top:${y2-3}px" viewBox="0 0 24 24"><path d="M3 2l17 8.5-7.2 1.9L9.6 20z" fill="#ff6224" stroke="#16110e" stroke-width="1.6" stroke-linejoin="round"/></svg><div class="tag" style="left:${x2+22}px;top:${y2+14}px">${s.ask?'Post comment':'First video'}</div>`;
+  if(s.ask){T.style.outline='3px solid #ff6224';T.style.outlineOffset='3px'}
+ }
+}
+Object.keys(states).forEach(k=>document.getElementById('s-'+k).addEventListener('click',()=>show(k)));
+const ro=new ResizeObserver(()=>{const on=document.querySelector('.states [aria-pressed=true]');show(on?on.id.slice(2):'act')});ro.observe(document.getElementById('look'));
+show('act');
+
+
+const icons=[
+ ['A1','Liquid Glass arc',1,0,{bead:'M18% 22% C 40% 2%, 60% 20%, 56% 66%',rip:[56,68]}],
+ ['A2','Molten orb',0,1,{glow:[52,50]}],
+ ['A3','Metal splash',0,1,{rip:[60,64]}],
+ ['A4','Clay ripple',0,0,{rip:[47,52]}],
+ ['A5','Obsidian comet',2,1,{glow:[64,70],rip:[64,72]}],
+ ['A6','Glass droplet',0,0,{glow:[50,56]}],
+ ['B1','Kingfisher',3,1,{rip:[66,80]}],
+ ['B2','Speed arrow',0,0,{}],
+ ['B3','Retro CRT',0,0,{glow:[52,44]}],
+ ['B4','Ink brush',0,0,{rip:[62,30]}],
+ ['B5','Soft button',0,0,{glow:[50,50],rip:[50,50]}],
+ ['B6','Glass D',0,1,{glow:[62,66]}]];
+const pct=v=>v+'%';
+document.getElementById('icons').innerHTML=icons.map(([id,name,rank,dark,fx])=>{
+ let o='<div class="sheen"></div>';
+ if(fx.glow)o+=`<div class="glow" style="left:${pct(fx.glow[0])};top:${pct(fx.glow[1])}"></div>`;
+ if(fx.rip)o+=`<div class="rip" style="left:${pct(fx.rip[0])};top:${pct(fx.rip[1])}"></div><div class="rip b" style="left:${pct(fx.rip[0])};top:${pct(fx.rip[1])}"></div>`;
+ if(fx.bead)o+='<div class="bead" data-path="1"></div>';
+ return `<div class="ic${dark?' dark':''}" tabindex="0" role="button" aria-label="Play ${id} ${name}" data-id="${id}"><img src="icons/${id}.jpg" alt="${id} ${name} app icon" loading="lazy"><div class="fx">${o}</div><span class="cap">${id} · ${name}</span>${rank?`<span class="top">Top ${rank}</span>`:''}</div>`}).join('');
+function fitBead(el){const b=el.querySelector('.bead');if(!b)return;const w=el.clientWidth;const p=`path('M${.18*w} ${.22*w} C ${.40*w} ${.02*w}, ${.62*w} ${.18*w}, ${.555*w} ${.66*w}')`;b.style.offsetPath=p;b.style.left='0';b.style.top='0';b.style.marginLeft=-(.035*w)+'px';b.style.marginTop=-(.035*w)+'px'}
+function play(el){fitBead(el);el.classList.remove('play');void el.offsetWidth;el.classList.add('play')}
+document.querySelectorAll('.ic').forEach(el=>{el.addEventListener('mouseenter',()=>play(el));el.addEventListener('click',()=>play(el));el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();play(el)}})});
+let k=0;const all=[...document.querySelectorAll('.ic')];
+if(!matchMedia('(prefers-reduced-motion: reduce)').matches)setInterval(()=>{play(all[k%all.length]);k++},1300);
+const top4=[['A1','Liquid Glass arc'],['A5','Obsidian comet'],['B1','Kingfisher'],['A2','Molten orb']];
+document.getElementById('sizes').innerHTML=top4.map(([id,n])=>`<div><b>${id} · ${n}</b><img src="icons/${id}.jpg" width="128" height="128" alt="${id} at 128 px"><img src="icons/${id}.jpg" width="64" height="64" alt="${id} at 64 px"><img src="icons/${id}.jpg" width="32" height="32" alt="${id} at 32 px"><span class="mb"><img src="icons/${id}.jpg" width="16" height="16" alt="${id} at 16 px" style="border-radius:4px"></span></div>`).join('');
+
+const bars=[['Calculator, this morning',37069,0],['Calculator, now',7259,1],['YouTube + first video, this morning',75000,0],['YouTube + first video, now',21000,1]];
+const max=75000;
+document.getElementById('bars').innerHTML=bars.map(([l,v,n])=>`<div><span>${l}</span><div class="t"><i class="${n?'now':''}" style="width:${v/max*100}%"></i></div><b>${v.toLocaleString('en-IN')}</b></div>`).join('')+'<small>Tokens per request, from the trace. The YouTube figure from this morning is approximate.</small>';
+
+const ctl=[['Hold ⌥Space and speak, then let go','Listens only while held, then acts','Yes: audio spoken while it connects is kept'],['Tap ⌥Space','Hands-free on; tap again to stop','Yes: tap read as 0.12 s, toggles correctly'],['Say “bas”, “ruko”, “ab mat suno”, “bye”','Says “Theek hai” and turns the mic off','Yes: off in 2.4 s, says it only once'],['Say nothing for 45 s (push-to-talk) or 3 min (hands-free)','Closes the session by itself','Yes: closed at 43 s'],['Click the pill or press Stop','Stops everything at once','Yes']];
+document.getElementById('ctl').innerHTML=ctl.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('');
+}
+</script>
+</body>
+</html>
