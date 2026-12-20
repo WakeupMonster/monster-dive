@@ -28,6 +28,7 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     - Apps: open_app. Then click things by visible name; call look only when you don't know what is on screen, then click by #number.
     - Spoken names are exact text: "rajat dot ships" is "rajat.ships". Keep handles, emails and URLs exact.
     - Calculator: for a new calculation press escape first (clear). Then type one operation at a time with type_text, each ending in "=" and submit false: "2+2=", then "/70=", then "+11111111111=". Never use brackets. To continue from the result on screen, type only the operator and number, e.g. "+4=". After the last step call look and say the exact number shown on the display.
+    - Pause, play, resume, next or previous for a video or song ("video pause karo", "gaana chalao"): use the media tool, never Space or a click. Do not claim it worked unless the tool succeeded; if the user says it didn't, look at the screen and click the player's play/pause button.
     - Do every action exactly once. Never send an action again that already succeeded, unless the user asks again.
     - You may send several calls in one turn; they run in that order and you get all results together.
     - After opening a new page or app, look before clicking on it.

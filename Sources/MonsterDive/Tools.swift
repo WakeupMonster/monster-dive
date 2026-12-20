@@ -35,6 +35,9 @@ enum Tools {
         ["name": "press_keys",
          "description": "Press a key or shortcut, e.g. return, escape, cmd+t, cmd+w, cmd+l, space, down.",
          "parametersJsonSchema": obj(["keys": str], required: ["keys"])],
+        ["name": "media",
+         "description": "Control what is playing (YouTube in any browser, Spotify, Music...) like the keyboard's media keys, whatever window has focus: play_pause, next, previous, mute, volume_up, volume_down. Always use this to pause, play or skip a video or song.",
+         "parametersJsonSchema": obj(["action": ["type": "string", "enum": ["play_pause", "next", "previous", "mute", "volume_up", "volume_down"]]], required: ["action"])],
         ["name": "scroll",
          "description": "Scroll the front window. direction up or down, amount in screens (default 1).",
          "parametersJsonSchema": obj(["direction": str, "amount": ["type": "number"]], required: ["direction"])],
@@ -91,6 +94,9 @@ enum Tools {
             let submit = b("submit") && !s("text").hasSuffix("=")
             if submit { usleep(40_000); _ = Input.press("return") }
             return Result(text: "typed \(s("text").count) characters" + (submit ? " and pressed return" : ""))
+        case "media":
+            if let err = Input.media(s("action")) { return Result(text: "error: \(err)") }
+            return Result(text: "sent \(s("action")) to what is playing")
         case "press_keys":
             if let err = Input.press(s("keys")) { return Result(text: "error: \(err)") }
             return Result(text: "pressed \(s("keys"))")

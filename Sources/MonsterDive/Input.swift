@@ -95,6 +95,27 @@ enum Input {
         }
     }
 
+    /// The keyboard's media keys (⏯ ⏭ ⏮, mute, volume). Chrome ties ⏯ to the
+    /// playing YouTube video, so it pauses whatever has keyboard focus,
+    /// even in the background; a Space only worked if the player had focus.
+    static let mediaKeys: [String: Int32] = [
+        "play_pause": 16, "next": 17, "previous": 18, "mute": 7, "volume_up": 0, "volume_down": 1,
+    ]
+
+    static func media(_ action: String) -> String? {
+        guard let key = mediaKeys[action] else { return "unknown media action \(action)" }
+        for down in [true, false] {
+            let flags = NSEvent.ModifierFlags(rawValue: down ? 0xa00 : 0xb00)
+            let data1 = Int((key << 16) | ((down ? 0xa : 0xb) << 8))
+            let ev = NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: flags,
+                                        timestamp: 0, windowNumber: 0, context: nil, subtype: 8,
+                                        data1: data1, data2: -1)
+            ev?.cgEvent?.post(tap: .cghidEventTap)
+            usleep(10_000)
+        }
+        return nil
+    }
+
     /// The US-layout key (and Shift) that types `ch`, if there is one.
     static func keyFor(_ ch: String) -> (CGKeyCode, Bool)? {
         let shifted: [String: String] = [
