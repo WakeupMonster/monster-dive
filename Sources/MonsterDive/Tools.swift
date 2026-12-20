@@ -44,6 +44,15 @@ enum Tools {
         ["name": "gmail_draft",
          "description": "Fast power move: opens Gmail, presses Compose and types to, subject and body like a person; Gmail saves it as a draft. Never sent. Write {clipboard} in the body to insert what copy_links just copied (use it when both run in the same turn).",
          "parametersJsonSchema": obj(["to": str, "subject": str, "body": str], required: ["to", "body"])],
+        ["name": "window",
+         "description": "Move, size or minimize a window (the front app's, or app's). action: minimize, restore, minimize_all, full, left_half, right_half, top_half, bottom_half, top_left, top_right, bottom_left, bottom_right, left_third, middle_third, right_third, center. Use for split screen, half screen, corners, minimize, maximize.",
+         "parametersJsonSchema": obj(["action": str, "app": str], required: ["action"])],
+        ["name": "arrange_windows",
+         "description": "Put up to 4 apps on screen at once, one per slot (e.g. the four corners, or left/right halves). Opens apps that are not open, opens a new window when the same app is listed twice or new_window is true, and opens a Chrome profile by name (profile). One call for the whole layout.",
+         "parametersJsonSchema": obj(["windows": ["type": "array", "items": obj(["app": str, "slot": str, "profile": str, "new_window": ["type": "boolean"]], required: ["app", "slot"])]], required: ["windows"])],
+        ["name": "system",
+         "description": "Mac settings: volume (value 0-100), mute, unmute, dark_mode, light_mode, toggle_dark_mode, battery (read), lock_screen.",
+         "parametersJsonSchema": obj(["action": str, "value": ["type": "integer"]], required: ["action"])],
         ["name": "youtube_comment",
          "description": "Fast power move: opens a YouTube channel's Nth latest video (index 1 = newest; Shorts if the channel has no long videos) and posts the comment, then checks it shows. Only when the user asked for that exact comment. channel: a handle like @Rajat_Ships, or the channel name.",
          "parametersJsonSchema": obj(["channel": str, "index": ["type": "integer"], "text": str], required: ["channel", "text"])],
@@ -75,7 +84,7 @@ enum Tools {
         func s(_ k: String) -> String { (a[k] as? String) ?? (a[k].map { "\($0)" } ?? "") }
         func b(_ k: String) -> Bool { (a[k] as? Bool) ?? false }
         func n(_ k: String) -> Double? { (a[k] as? Double) ?? (a[k] as? Int).map(Double.init) }
-        let needsAX: Set<String> = ["click", "click_at", "type_text", "press_keys", "scroll", "look", "add_to_cart", "copy_links", "read_page", "youtube_comment", "gmail_draft"]
+        let needsAX: Set<String> = ["click", "click_at", "type_text", "press_keys", "scroll", "look", "add_to_cart", "copy_links", "read_page", "youtube_comment", "gmail_draft", "window", "arrange_windows"]
         if needsAX.contains(name) && !AX.trusted {
             return Result(text: "error: Monster Dive needs Accessibility permission (System Settings > Privacy & Security > Accessibility). Tell the user.")
         }
@@ -122,6 +131,17 @@ enum Tools {
             return Result(text: await Macros.addToCart(store: s("store").isEmpty ? "flipkart minutes" : s("store"), items: items))
         case "copy_links":
             return Result(text: await Macros.copyLinks(url: s("url"), contains: s("contains"), count: Int(n("count") ?? 3)))
+        case "window":
+            return Result(text: await WindowTools.place(app: s("app"), action: s("action").lowercased()))
+        case "arrange_windows":
+            let raw = (a["windows"] as? [[String: Any]]) ?? []
+            let items = raw.prefix(6).map { d in
+                (app: (d["app"] as? String) ?? "", slot: ((d["slot"] as? String) ?? "full").lowercased(),
+                 profile: d["profile"] as? String, newWindow: (d["new_window"] as? Bool) ?? false)
+            }.filter { !$0.app.isEmpty }
+            return Result(text: await WindowTools.arrange(items))
+        case "system":
+            return Result(text: SystemTools.act(s("action").lowercased(), value: n("value").map { Int($0) }))
         case "youtube_comment":
             return Result(text: await Macros.youtubeComment(channel: s("channel"), index: Int(n("index") ?? 1), text: s("text")))
         case "gmail_draft":

@@ -266,6 +266,9 @@ final class Controller: ObservableObject {
         case "copy_links": return "Copying links"
         case "gmail_draft": return "Writing a Gmail draft"
         case "read_page": return "Reading the page"
+        case "window": return "Arranging the window"
+        case "arrange_windows": return "Arranging \(((a["windows"] as? [Any])?.count ?? 0)) windows"
+        case "system": return "Changing \(s("action").replacingOccurrences(of: "_", with: " "))"
         case "media": return s("action") == "play_pause" ? "Play / pause" : s("action").replacingOccurrences(of: "_", with: " ").capitalized
         default: return name
         }
