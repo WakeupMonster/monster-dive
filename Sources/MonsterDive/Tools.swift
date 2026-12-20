@@ -85,8 +85,12 @@ enum Tools {
                 try? await Task.sleep(nanoseconds: 120_000_000)
             }
             Input.type(s("text"))
-            if b("submit") { usleep(40_000); _ = Input.press("return") }
-            return Result(text: "typed \(s("text").count) characters" + (b("submit") ? " and pressed return" : ""))
+            // Text that already ends in "=" has been worked out: a Return
+            // would be a second "=", which repeats the last operation in
+            // Calculator (it added the last number twice).
+            let submit = b("submit") && !s("text").hasSuffix("=")
+            if submit { usleep(40_000); _ = Input.press("return") }
+            return Result(text: "typed \(s("text").count) characters" + (submit ? " and pressed return" : ""))
         case "press_keys":
             if let err = Input.press(s("keys")) { return Result(text: "error: \(err)") }
             return Result(text: "pressed \(s("keys"))")

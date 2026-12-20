@@ -198,6 +198,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 case "!stop": c.stop()
                 case "!shots": DevShots.pill()
                 case "!snap": Task { await DevShots.snap() }
+                case _ where line.hasPrefix("!tool "):
+                    // dev: !tool NAME {json args}
+                    let rest = line.dropFirst(6)
+                    let name = String(rest.prefix { $0 != " " })
+                    let json = rest.dropFirst(name.count).trimmingCharacters(in: .whitespaces)
+                    let args = (try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]) ?? [:]
+                    Task {
+                        let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
+                        let r = await Tools.run(name, args)
+                        Trace.log("dev_tool", ["name": name, "front": front, "result": String(r.text.prefix(600))])
+                    }
+                case _ where line.hasPrefix("!type "):
+                    // dev: type text into the front app, no model involved
+                    let text = String(line.dropFirst(6))
+                    Task { let r = await Tools.run("type_text", ["text": text]); Trace.log("dev_type", ["text": text, "result": r.text]) }
+                case _ where line.hasPrefix("!open "):
+                    let name = String(line.dropFirst(6))
+                    Task { let r = await Tools.run("open_app", ["name": name]); Trace.log("dev_open", ["result": r.text]) }
                 case _ where line.hasPrefix("!fly "):
                     let n = line.split(separator: " ").compactMap { Double($0) }
                     if n.count == 2 { CursorOverlay.shared.fly(to: CGPoint(x: n[0], y: n[1]), label: "Subscribe") }

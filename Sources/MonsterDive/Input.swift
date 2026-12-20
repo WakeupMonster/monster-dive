@@ -3,6 +3,20 @@ import CoreGraphics
 
 /// Keyboard, mouse and scroll events posted the way a person's would be.
 enum Input {
+    /// Keys go straight to the front app's process. Posted to the system,
+    /// they went to whatever held keyboard focus: an app brought to the front
+    /// by Dive (macOS cooperative activation) often didn't, and Calculator
+    /// ignored every key while still looking active.
+    static func postKey(_ e: CGEvent?) {
+        guard let e else { return }
+        if let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+           pid != ProcessInfo.processInfo.processIdentifier {
+            e.postToPid(pid)
+        } else {
+            e.post(tap: .cghidEventTap)
+        }
+    }
+
     static let keyCodes: [String: CGKeyCode] = {
         var k: [String: CGKeyCode] = [
             "return": 36, "enter": 36, "tab": 48, "space": 49, "delete": 51, "backspace": 51,
@@ -38,32 +52,62 @@ enum Input {
         for down in [true, false] {
             guard let e = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: down) else { return "event failed" }
             e.flags = flags
-            e.post(tap: .cghidEventTap)
+            postKey(e)
             usleep(8_000)
         }
         return nil
     }
 
     /// Types any text (Hindi, emoji, English) without depending on the keyboard layout.
+    /// One character per key event with a short gap, like a fast typist:
+    /// apps such as Calculator drop repeated keys sent as one burst
+    /// ("+11111111111" arrived as "+11"). Very long text goes in chunks.
     static func type(_ text: String) {
         let src = CGEventSource(stateID: .hidSystemState)
+        func send(_ units: [UInt16]) {
+            // A character on the keyboard goes as its real key (with Shift
+            // when needed): apps like Calculator only read the key, and
+            // ignored every typed digit sent as a generic key.
+            let str = String(utf16CodeUnits: units, count: units.count)
+            let real = units.count == 1 ? keyFor(str) : nil
+            for down in [true, false] {
+                let e = CGEvent(keyboardEventSource: src, virtualKey: real?.0 ?? 0, keyDown: down)
+                e?.flags = real?.1 == true ? .maskShift : []
+                units.withUnsafeBufferPointer { e?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: $0.baseAddress) }
+                postKey(e)
+            }
+        }
+        if text.count <= 400 {
+            for ch in text {
+                send(Array(String(ch).utf16))
+                usleep(9_000)
+            }
+            return
+        }
         let units = Array(text.utf16)
         var i = 0
         while i < units.count {
             var chunk = Array(units[i..<min(i + 16, units.count)])
-            // Never split a surrogate pair.
-            if let last = chunk.last, UTF16.isLeadSurrogate(last), i + chunk.count < units.count {
-                chunk.removeLast()
-            }
-            for down in [true, false] {
-                let e = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: down)
-                e?.flags = []
-                chunk.withUnsafeBufferPointer { e?.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: $0.baseAddress) }
-                e?.post(tap: .cghidEventTap)
-            }
+            if let last = chunk.last, UTF16.isLeadSurrogate(last), i + chunk.count < units.count { chunk.removeLast() }
+            send(chunk)
             usleep(6_000)
             i += chunk.count
         }
+    }
+
+    /// The US-layout key (and Shift) that types `ch`, if there is one.
+    static func keyFor(_ ch: String) -> (CGKeyCode, Bool)? {
+        let shifted: [String: String] = [
+            "+": "=", "*": "8", "(": "9", ")": "0", "!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6",
+            "&": "7", "_": "-", ":": ";", "\"": "'", "<": ",", ">": ".", "?": "/", "{": "[", "}": "]", "|": "\\", "~": "`",
+        ]
+        if ch == " " { return (49, false) }
+        if ch == "\n" { return (36, false) }
+        if let base = shifted[ch], let k = keyCodes[base] { return (k, true) }
+        if let k = keyCodes[ch] { return (k, false) }
+        let lower = ch.lowercased()
+        if lower != ch, lower.count == 1, let k = keyCodes[lower] { return (k, true) }
+        return nil
     }
 
     /// Clicks at a global point (top-left origin). Moves the cursor there first.

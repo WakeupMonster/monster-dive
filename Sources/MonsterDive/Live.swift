@@ -27,7 +27,8 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     - Site searches ("YouTube pe X search karo"): one search call. Websites: open_url. Both open their own new tab; never press cmd+t first.
     - Apps: open_app. Then click things by visible name; call look only when you don't know what is on screen, then click by #number.
     - Spoken names are exact text: "rajat dot ships" is "rajat.ships". Keep handles, emails and URLs exact.
-    - Calculator or any number entry: type the whole thing with type_text (e.g. "12+30="), never click keys one by one.
+    - Calculator: for a new calculation press escape first (clear). Then type one operation at a time with type_text, each ending in "=" and submit false: "2+2=", then "/70=", then "+11111111111=". Never use brackets. To continue from the result on screen, type only the operator and number, e.g. "+4=". After the last step call look and say the exact number shown on the display.
+    - Do every action exactly once. Never send an action again that already succeeded, unless the user asks again.
     - You may send several calls in one turn; they run in that order and you get all results together.
     - After opening a new page or app, look before clicking on it.
     - "Pehla video" / "first video" means the first video result (a title with a duration or views), not a channel, ad or Shorts shelf.
@@ -55,6 +56,9 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
 
     private var toolChain: Task<Void, Never>?
     private var pendingCalls: [[String: Any]] = []
+    /// Actions that ran since the user last spoke: the same action again,
+    /// without a new request, is skipped (it typed "+4" four times).
+    private var doneSinceUser: Set<String> = []
     private var flushTimer: DispatchWorkItem?
 
     /// Runs the collected calls in order, one batch after the other, and
@@ -155,6 +159,7 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
         guard state == .ready else { return }
         mayspeak = true
         mayspeakText = true
+        doneSinceUser = []
         Trace.log("typed", ["text": text])
         lastHeardAt = Trace.now
         turnFirstOutput = false
@@ -219,6 +224,7 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
             if let t = content["inputTranscription"] as? [String: Any], let text = t["text"] as? String, !text.isEmpty {
                 if heardText.isEmpty { turnFirstOutput = false }
                 heardText += text
+                doneSinceUser = []
                 mayspeak = true
                 mayspeakText = true
                 lastHeardAt = Trace.now
@@ -303,6 +309,9 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
         if stopping { return }
         var responses: [[String: Any]] = []
         let lastLook = calls.lastIndex { ($0["name"] as? String) == "look" }
+        // Repeats inside one batch are deliberate ("down" three times).
+        var batchSigs: Set<String> = []
+        defer { doneSinceUser.formUnion(batchSigs) }
         for (index, c) in calls.enumerated() {
             let name = c["name"] as? String ?? ""
             if name == "look", let last = lastLook, index != last { continue }
@@ -310,6 +319,15 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
             let id = c["id"] as? String ?? ""
             Trace.log("tool_call", ["name": name, "args": args])
             if name == "stop_listening" { stopping = true }
+            let acts: Set<String> = ["type_text", "press_keys", "click", "click_at", "scroll", "open_url", "search"]
+            let sig = name + ":" + ((try? JSONSerialization.data(withJSONObject: args, options: [.sortedKeys]))
+                .flatMap { String(data: $0, encoding: .utf8) } ?? "")
+            if acts.contains(name), doneSinceUser.contains(sig), !batchSigs.contains(sig) {
+                Trace.log("tool_skipped_repeat", ["name": name, "args": args])
+                responses.append(["id": id, "name": name, "response": ["result": "skipped: this exact action already ran for this request. It is done; do not send it again."]])
+                continue
+            }
+            batchSigs.insert(sig)
             DispatchQueue.main.async { self.onTool?(name, args) }
             let started = Trace.now
             let r = await Tools.run(name, args)

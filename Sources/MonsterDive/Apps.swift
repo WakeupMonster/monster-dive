@@ -79,12 +79,33 @@ enum Apps {
             let cfg = NSWorkspace.OpenConfiguration()
             cfg.activates = true
             do {
-                _ = try await NSWorkspace.shared.openApplication(at: url, configuration: cfg)
+                let app = try await NSWorkspace.shared.openApplication(at: url, configuration: cfg)
+                // Keys typed before the window is ready get lost or garbled
+                // (a just-launched Calculator read "2+2=" wrong): wait until
+                // the app is in front with a focused window (at most 3 s).
+                await waitReady(app)
                 return "opened \(url.deletingPathExtension().lastPathComponent)"
             } catch { return "error: \(error.localizedDescription)" }
         }
         if let site = sites[n.lowercased()] { return await openURL(site, browser: nil) }
         return "error: no app called \(n) is installed. Use open_url for a website."
+    }
+
+    static func waitReady(_ app: NSRunningApplication) async {
+        let start = Date()
+        while Date().timeIntervalSince(start) < 3 {
+            if app.isFinishedLaunching,
+               NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier {
+                let ax = AXUIElementCreateApplication(app.processIdentifier)
+                var w: AnyObject?
+                if AXUIElementCopyAttributeValue(ax, kAXFocusedWindowAttribute as CFString, &w) == .success, w != nil {
+                    try? await Task.sleep(nanoseconds: 150_000_000)
+                    return
+                }
+            }
+            try? await Task.sleep(nanoseconds: 80_000_000)
+        }
+        Trace.log("app_not_ready", ["app": app.localizedName ?? "?"])
     }
 
     static func openURL(_ raw: String, browser: String?) async -> String {
