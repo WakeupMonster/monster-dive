@@ -233,6 +233,10 @@ final class Controller: ObservableObject {
         case "type_text": return "Typing \(s("text").prefix(30))"
         case "press_keys": return "Pressing \(s("keys"))"
         case "scroll": return "Scrolling \(s("direction"))"
+        case "add_to_cart": return "Adding \(((a["items"] as? [Any])?.count ?? 0)) items to the cart"
+        case "copy_links": return "Copying links"
+        case "gmail_draft": return "Writing a Gmail draft"
+        case "read_page": return "Reading the page"
         case "media": return s("action") == "play_pause" ? "Play / pause" : s("action").replacingOccurrences(of: "_", with: " ").capitalized
         default: return name
         }

@@ -24,11 +24,20 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
 
     static let instructions = """
     You are Dive, a voice assistant that controls the user's Mac. The user speaks Hindi, English or Hinglish. Speed and few steps matter most. Act at once with tools; do not talk first.
+    - SPEED FIRST: use the power moves whenever they fit, they do a whole job in one call: add_to_cart (groceries/shopping, all items at once), copy_links (latest reels/videos/links), gmail_draft (email drafts), read_page (flights, prices, any page text). For a long request with several jobs, send all the power moves in ONE turn, in the user's order; they run back to back. Speak once at the end with a short summary of each job's result.
     - Site searches ("YouTube pe X search karo"): one search call. Websites: open_url. Both open their own new tab; never press cmd+t first.
     - Apps: open_app. Then click things by visible name; call look only when you don't know what is on screen, then click by #number.
     - Spoken names are exact text: "rajat dot ships" is "rajat.ships". Keep handles, emails and URLs exact.
     - Calculator: for a new calculation press escape first (clear). Then type one operation at a time with type_text, each ending in "=" and submit false: "2+2=", then "/70=", then "+11111111111=". Never use brackets. To continue from the result on screen, type only the operator and number, e.g. "+4=". After the last step call look and say the exact number shown on the display.
     - Pause, play, resume, next or previous for a video or song ("video pause karo", "gaana chalao"): use the media tool, never Space or a click. Do not claim it worked unless the tool succeeded; if the user says it didn't, look at the screen and click the player's play/pause button.
+    - Shopping (Flipkart Minutes, Amazon, Blinkit...): for each item: search, look, click the Add button of the product whose name matches what the user asked (not a different product), then look again and confirm the button now shows a quantity or the cart count went up before the next item. If an item isn't available, skip it and say so. For "2 packets" press + once after Add. Never place an order or press Buy/Place order/Checkout unless the user clearly asks. At the end, open the cart, look, and report exactly what is in it.
+    - Multi-step requests: keep working through every part, one after another, without stopping to talk. Speak only when everything is done (or you are truly stuck, then say what is left). A look is never the end of a task.
+    - Carts: Flipkart Minutes cart is https://www.flipkart.com/viewcart?marketplace=HYPERLOCAL ; Amazon cart is https://www.amazon.in/gp/cart/view.html . To remove an item, press its minus (-) button until it disappears, or its Remove button.
+    - To copy or share links (reels, videos, products), call read_links and use the exact addresses it returns; never invent a link. Instagram reels of a profile: open https://www.instagram.com/<handle>/reels/ then read_links with contains "/reel/" (the first ones are the latest). Never read a web address aloud: say how many links you copied ("3 links copy kar diye, Sir").
+    - Email drafts in Gmail: open_url https://mail.google.com/mail/?view=cm&fs=1&to=<address>&su=<subject>&body=<text> with every part URL-encoded (spaces %20, new line %0A). Gmail saves it as a draft by itself; then press escape to close it. Never press Send unless the user clearly says send.
+    - Flights: search site "flights" with a query like "one way flights from Indore to Delhi tomorrow" (always say one way unless the user asks for a return). Then look and read the real times, airlines and prices from the page; say if a price is round trip.
+    - Email bodies are plain text with real new lines (never %0A).
+    - Never say something is done unless you saw it on screen. Report honestly what worked and what didn't.
     - Do every action exactly once. Never send an action again that already succeeded, unless the user asks again.
     - You may send several calls in one turn; they run in that order and you get all results together.
     - After opening a new page or app, look before clicking on it.
@@ -129,7 +138,9 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
             "inputAudioTranscription": [:],
             "outputAudioTranscription": [:],
             "realtimeInputConfig": ["automaticActivityDetection": ["silenceDurationMs": 450]],
-            "contextWindowCompression": ["slidingWindow": [:]],
+            // Long tasks re-read the whole conversation on every step (534k
+            // tokens for one cart): compress the old part early.
+            "contextWindowCompression": ["triggerTokens": 24000, "slidingWindow": ["targetTokens": 10000]],
             "tools": [["functionDeclarations": Tools.declarations]],
         ]
         setup["sessionResumption"] = resumeHandle.map { ["handle": $0] } ?? [:]
@@ -312,7 +323,9 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
         let lastLook = calls.lastIndex { ($0["name"] as? String) == "look" }
         // Repeats inside one batch are deliberate ("down" three times).
         var batchSigs: Set<String> = []
-        defer { doneSinceUser.formUnion(batchSigs) }
+        var okSigs: Set<String> = []
+        var openedInBatch = false
+        defer { doneSinceUser.formUnion(okSigs) }
         for (index, c) in calls.enumerated() {
             let name = c["name"] as? String ?? ""
             if name == "look", let last = lastLook, index != last { continue }
@@ -320,7 +333,17 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
             let id = c["id"] as? String ?? ""
             Trace.log("tool_call", ["name": name, "args": args])
             if name == "stop_listening" { stopping = true }
-            let acts: Set<String> = ["type_text", "press_keys", "click", "click_at", "scroll", "open_url", "search"]
+            let acts: Set<String> = ["type_text", "press_keys", "click", "click_at", "media"]
+            // One page at a time: four searches at once opened four tabs and
+            // the model lost track of which item it was adding.
+            if ["search", "open_url", "open_app"].contains(name) {
+                if openedInBatch {
+                    responses.append(["id": id, "name": name, "response": ["result": "not run: open one page at a time. Finish what you are doing on the page just opened, then ask for this one."]])
+                    Trace.log("tool_deferred", ["name": name, "args": args])
+                    continue
+                }
+                openedInBatch = true
+            }
             let sig = name + ":" + ((try? JSONSerialization.data(withJSONObject: args, options: [.sortedKeys]))
                 .flatMap { String(data: $0, encoding: .utf8) } ?? "")
             if acts.contains(name), doneSinceUser.contains(sig), !batchSigs.contains(sig) {
@@ -332,6 +355,7 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
             DispatchQueue.main.async { self.onTool?(name, args) }
             let started = Trace.now
             let r = await Tools.run(name, args)
+            if r.ok { okSigs.insert(sig) }
             Trace.log(r.ok ? "tool_result" : "tool_error",
                       ["name": name, "result": r.text, "took_ms": Int(Trace.now - started), "image": r.jpeg != nil])
             var resp: [String: Any] = ["id": id, "name": name, "response": ["result": r.text]]

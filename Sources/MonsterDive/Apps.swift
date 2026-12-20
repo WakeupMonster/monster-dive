@@ -27,6 +27,10 @@ enum Apps {
         "google meet": "https://meet.google.com", "maps": "https://maps.google.com", "google maps": "https://maps.google.com",
         "hotstar": "https://www.hotstar.com", "zomato": "https://www.zomato.com", "swiggy": "https://www.swiggy.com",
         "wikipedia": "https://www.wikipedia.org", "perplexity": "https://www.perplexity.ai",
+        "flipkart minutes": "https://www.flipkart.com/grocery-supermart-store?marketplace=HYPERLOCAL",
+        "flipkart minutes cart": "https://www.flipkart.com/viewcart?marketplace=HYPERLOCAL",
+        "flipkart cart": "https://www.flipkart.com/viewcart", "amazon cart": "https://www.amazon.in/gp/cart/view.html",
+        "chatgpt": "https://chatgpt.com", "google flights": "https://www.google.com/travel/flights",
     ]
 
     static let searchURLs: [String: String] = [
@@ -34,6 +38,13 @@ enum Apps {
         "google": "https://www.google.com/search?q=%@",
         "amazon": "https://www.amazon.in/s?k=%@",
         "flipkart": "https://www.flipkart.com/search?q=%@",
+        "flipkart minutes": "https://www.flipkart.com/search?q=%@&marketplace=HYPERLOCAL",
+        "minutes": "https://www.flipkart.com/search?q=%@&marketplace=HYPERLOCAL",
+        "amazon fresh": "https://www.amazon.in/s?k=%@&i=nowstore",
+        "blinkit": "https://blinkit.com/s/?q=%@",
+        "zepto": "https://www.zeptonow.com/search?query=%@",
+        "google flights": "https://www.google.com/travel/flights?q=%@",
+        "flights": "https://www.google.com/travel/flights?q=%@",
         "instagram": "https://www.instagram.com/explore/search/keyword/?q=%@",
         "maps": "https://www.google.com/maps/search/%@",
         "wikipedia": "https://en.wikipedia.org/w/index.php?search=%@",
@@ -130,7 +141,7 @@ enum Apps {
     }
 
     static func search(site: String, query: String, browser: String?) async -> String {
-        let key = site.lowercased().replacingOccurrences(of: ".com", with: "").trimmingCharacters(in: .whitespaces)
+        let key = site.lowercased().replacingOccurrences(of: ".com", with: "").replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
         let q = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&+=?#"))) ?? query
         let template = searchURLs[key] ?? "https://www.google.com/search?q=%@"
         let target = template.replacingOccurrences(of: "%@", with: searchURLs[key] == nil ? "\(q)+site:\(key)" : q)

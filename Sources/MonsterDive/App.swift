@@ -207,7 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     Task {
                         let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
                         let r = await Tools.run(name, args)
-                        Trace.log("dev_tool", ["name": name, "front": front, "result": String(r.text.prefix(600))])
+                        Trace.log("dev_tool", ["name": name, "front": front, "result": String(r.text.prefix(6000))])
                     }
                 case _ where line.hasPrefix("!type "):
                     // dev: type text into the front app, no model involved

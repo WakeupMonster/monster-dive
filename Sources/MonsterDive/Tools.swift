@@ -15,7 +15,7 @@ enum Tools {
          "description": "Open a web address in the browser. Use for any website. Optional browser: Chrome, Safari, Arc, Brave.",
          "parametersJsonSchema": obj(["url": str, "browser": str], required: ["url"])],
         ["name": "search",
-         "description": "Search a site directly in one step: youtube, google, amazon, flipkart, instagram, maps, wikipedia, github, reddit, x, linkedin, spotify, gmail, images, news, swiggy, zomato. Always use this instead of clicking a search box.",
+         "description": "Search a site directly in one step: youtube, google, amazon, amazon fresh, flipkart, flipkart minutes, blinkit, zepto, flights (Google Flights, e.g. 'flights from Indore to Delhi tomorrow'), instagram, maps, wikipedia, github, reddit, x, linkedin, spotify, gmail, images, news, swiggy, zomato. Always use this instead of clicking a search box.",
          "parametersJsonSchema": obj(["site": str, "query": str, "browser": str], required: ["site", "query"])],
         ["name": "look",
          "description": "See the screen: returns a numbered list of the front window's buttons, links and fields with positions on a 0-1000 grid. A screenshot comes along only when the list is thin or picture is true. Call it only when you need to find something on the screen.",
@@ -35,6 +35,21 @@ enum Tools {
         ["name": "press_keys",
          "description": "Press a key or shortcut, e.g. return, escape, cmd+t, cmd+w, cmd+l, space, down.",
          "parametersJsonSchema": obj(["keys": str], required: ["keys"])],
+        ["name": "add_to_cart",
+         "description": "Fast power move: adds several grocery or shopping items to the cart in one call (search, pick the matching product, press Add, + for quantity, check). Never orders or pays. store: flipkart minutes, flipkart, amazon, amazon fresh, blinkit, zepto. items: list of {name, qty}. qty is the number of packets (max 5): '12 eggs' is name '12 eggs' with qty 1; '2 packet milk' is qty 2.",
+         "parametersJsonSchema": obj(["store": str, "items": ["type": "array", "items": obj(["name": str, "qty": ["type": "integer"]], required: ["name"])]], required: ["items"])],
+        ["name": "copy_links",
+         "description": "Fast power move: opens a page, waits for it, and copies the top N link addresses containing a filter to the clipboard. E.g. latest 3 reels: url https://www.instagram.com/<handle>/reels/, contains /reel/, count 3.",
+         "parametersJsonSchema": obj(["url": str, "contains": str, "count": ["type": "integer"]], required: ["url"])],
+        ["name": "gmail_draft",
+         "description": "Fast power move: opens a filled Gmail draft (to, subject, body) in a new tab. It is saved as a draft and never sent. Write {clipboard} in the body to insert what copy_links just copied (use it when both run in the same turn).",
+         "parametersJsonSchema": obj(["to": str, "subject": str, "body": str], required: ["to", "body"])],
+        ["name": "read_page",
+         "description": "Fast power move: opens a URL (optional) and returns the page's visible text in reading order, to read prices, times or results without a screenshot. For flights use https://www.google.com/travel/flights?q=one%20way%20flights%20from%20Indore%20to%20Delhi%20tomorrow",
+         "parametersJsonSchema": obj(["url": str], required: [])],
+        ["name": "read_links",
+         "description": "Get the real web addresses of the links visible on the page, top to bottom, and copy them to the clipboard. Optional contains filters them, e.g. \"/reel/\" for Instagram reels, \"/watch\" for YouTube videos. Use it to copy or share links.",
+         "parametersJsonSchema": obj(["contains": str], required: [])],
         ["name": "media",
          "description": "Control what is playing (YouTube in any browser, Spotify, Music...) like the keyboard's media keys, whatever window has focus: play_pause, next, previous, mute, volume_up, volume_down. Always use this to pause, play or skip a video or song.",
          "parametersJsonSchema": obj(["action": ["type": "string", "enum": ["play_pause", "next", "previous", "mute", "volume_up", "volume_down"]]], required: ["action"])],
@@ -53,11 +68,11 @@ enum Tools {
     static var lastNavigation = Date.distantPast
 
     static func run(_ name: String, _ a: [String: Any]) async -> Result {
-        if ["open_app", "open_url", "search"].contains(name) { lastNavigation = Date() }
+        if ["open_app", "open_url", "search", "gmail_draft"].contains(name) { lastNavigation = Date() }
         func s(_ k: String) -> String { (a[k] as? String) ?? (a[k].map { "\($0)" } ?? "") }
         func b(_ k: String) -> Bool { (a[k] as? Bool) ?? false }
         func n(_ k: String) -> Double? { (a[k] as? Double) ?? (a[k] as? Int).map(Double.init) }
-        let needsAX: Set<String> = ["click", "click_at", "type_text", "press_keys", "scroll", "look"]
+        let needsAX: Set<String> = ["click", "click_at", "type_text", "press_keys", "scroll", "look", "add_to_cart", "copy_links", "read_page"]
         if needsAX.contains(name) && !AX.trusted {
             return Result(text: "error: Monster Dive needs Accessibility permission (System Settings > Privacy & Security > Accessibility). Tell the user.")
         }
@@ -94,6 +109,40 @@ enum Tools {
             let submit = b("submit") && !s("text").hasSuffix("=")
             if submit { usleep(40_000); _ = Input.press("return") }
             return Result(text: "typed \(s("text").count) characters" + (submit ? " and pressed return" : ""))
+        case "add_to_cart":
+            let raw = (a["items"] as? [[String: Any]]) ?? []
+            let items = raw.compactMap { d -> (String, Int)? in
+                guard let n = d["name"] as? String, !n.isEmpty else { return nil }
+                return (n, max(1, (d["qty"] as? Int) ?? Int((d["qty"] as? Double) ?? 1)))
+            }
+            guard !items.isEmpty else { return Result(text: "error: no items") }
+            return Result(text: await Macros.addToCart(store: s("store").isEmpty ? "flipkart minutes" : s("store"), items: items))
+        case "copy_links":
+            return Result(text: await Macros.copyLinks(url: s("url"), contains: s("contains"), count: Int(n("count") ?? 3)))
+        case "gmail_draft":
+            return Result(text: await Macros.gmailDraft(to: s("to"), subject: s("subject"), body: s("body")))
+        case "read_page":
+            return Result(text: await Macros.readPage(url: s("url")))
+        case "read_links":
+            // Just opened the page: wait until its links stop changing.
+            var ls: [(String, String)] = []
+            let stop = Date().addingTimeInterval(max(0.6, 4 - Date().timeIntervalSince(lastNavigation)))
+            var previous = -1
+            repeat {
+                ls = await MainActorHop.run { AX.links(containing: s("contains")) }
+                if !ls.isEmpty && ls.count == previous { break }
+                previous = ls.count
+                try? await Task.sleep(nanoseconds: 350_000_000)
+            } while Date() < stop
+            if !ls.isEmpty {
+                let text = ls.prefix(30).map(\.1).joined(separator: "\n")
+                await MainActorHop.run {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(text, forType: .string)
+                }
+            }
+            if ls.isEmpty { return Result(text: "no matching links visible; scroll or open the right page first") }
+            return Result(text: "Copied to the clipboard:\n" + ls.prefix(30).enumerated().map { "\($0.offset + 1). \($0.element.1)  (\($0.element.0.prefix(50)))" }.joined(separator: "\n"))
         case "media":
             if let err = Input.media(s("action")) { return Result(text: "error: \(err)") }
             return Result(text: "sent \(s("action")) to what is playing")

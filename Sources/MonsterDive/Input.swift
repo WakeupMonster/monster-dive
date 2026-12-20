@@ -95,6 +95,16 @@ enum Input {
         }
     }
 
+    /// Middle of the front app's focused window (global, top-left origin).
+    static func frontWindowCenter() -> CGPoint? {
+        guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
+        let ax = AXUIElementCreateApplication(app.processIdentifier)
+        var w: AnyObject?
+        guard AXUIElementCopyAttributeValue(ax, kAXFocusedWindowAttribute as CFString, &w) == .success, let win = w,
+              let f = AX.frame(win as! AXUIElement) else { return nil }
+        return CGPoint(x: f.midX, y: f.minY + f.height * 0.55)
+    }
+
     /// The keyboard's media keys (⏯ ⏭ ⏮, mute, volume). Chrome ties ⏯ to the
     /// playing YouTube video, so it pauses whatever has keyboard focus,
     /// even in the background; a Space only worked if the player had focus.
@@ -162,7 +172,11 @@ enum Input {
 
     /// Scrolls the window under the pointer (or at `at`). Positive lines go down.
     static func scroll(lines: Int, at: CGPoint? = nil) {
-        if let p = at { CGWarpMouseCursorPosition(p); CGAssociateMouseAndMouseCursorPosition(1) }
+        // Scroll where the app is, not wherever the person's pointer rests
+        // (it scrolled the Dock); then give the pointer back.
+        let home = CGEvent(source: nil)?.location
+        if let p = at ?? frontWindowCenter() { CGWarpMouseCursorPosition(p); CGAssociateMouseAndMouseCursorPosition(1); usleep(20_000) }
+        defer { if let h = home { usleep(30_000); CGWarpMouseCursorPosition(h); CGAssociateMouseAndMouseCursorPosition(1) } }
         let steps = max(1, abs(lines) / 3)
         for _ in 0..<steps {
             let e = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1,
