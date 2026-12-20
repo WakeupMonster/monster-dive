@@ -49,6 +49,14 @@ struct ImageSkinView: View {
                         .position(x: e.x * w, y: e.y * height)
                         .blendMode(.plusLighter)
                 }
+                // Blink: the glow switches off for a moment, like the pixel faces.
+                if blinking(t) {
+                    ForEach(Array(art.eyes.enumerated()), id: \.offset) { _, e in
+                        Capsule().fill(Color(red: 0.17, green: 0.18, blue: 0.19))
+                            .frame(width: art.eyeSize * height * 1.9, height: art.eyeSize * height * 0.9)
+                            .position(x: e.x * w, y: e.y * height)
+                    }
+                }
                 if let m = art.mouth, mood == .speaking {
                     let a = 0.35 + 0.35 * (sin(t * 18) + 1) / 2
                     Capsule().fill(eyeColor.opacity(a)).blur(radius: 2)
@@ -59,10 +67,18 @@ struct ImageSkinView: View {
             }
             .frame(width: w, height: height)
             // breathing, and a little hop when a task is done
-            .scaleEffect(1 + 0.012 * sin(t * 2.2), anchor: .bottom)
+            .scaleEffect(1 + 0.014 * sin(t * 2.2), anchor: .bottom)
+            .rotationEffect(.degrees(mood == .working ? 2.5 * sin(t * 9) : 1.2 * sin(t * 0.9)), anchor: .bottom)
             .offset(y: mood == .done ? -4 * abs(sin(t * 6)) : 0)
         }
         .accessibilityLabel(skin.title)
+    }
+
+    /// A short blink every few seconds while idle or listening.
+    func blinking(_ t: Double) -> Bool {
+        guard mood == .idle || mood == .listening else { return false }
+        let phase = t.truncatingRemainder(dividingBy: 3.7)
+        return phase < 0.13 || (phase > 0.32 && phase < 0.42 && Int(t / 3.7) % 3 == 0)
     }
 
     var eyeColor: Color {

@@ -39,7 +39,9 @@ enum DevShots {
             ForEach(Skin.allCases) { k in
                 VStack(spacing: 10) {
                     ForEach(Array(moods.enumerated()), id: \.offset) { _, m in
-                        if k == .bit { BitView(mood: m, level: 0.5, scale: 1.2) } else { SkinView(skin: k, mood: m, level: 0.5, cell: 3.2) }
+                        if k == .bit { BitView(mood: m, level: 0.5, scale: 1.2) }
+                        else if let art = ImageSkin.load(k) { ImageSkinView(art: art, skin: k, mood: m, level: 0.5, height: 110) }
+                        else { SkinView(skin: k, mood: m, level: 0.5, cell: 3.2) }
                     }
                 }
             }
