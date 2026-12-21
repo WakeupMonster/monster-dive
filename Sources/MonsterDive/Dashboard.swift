@@ -370,6 +370,8 @@ private struct TalkingPage: View {
     @AppStorage(Controller.tapKey) private var tapHandsFree = true
     @AppStorage(Controller.stopWordsKey) private var stopWords = Controller.defaultStopWords
     @AppStorage(Controller.idleKey) private var idle = 45
+    @AppStorage(Controller.wakeOnKey) private var wakeOn = true
+    @AppStorage(Controller.wakeWordsKey) private var wakeWords = Controller.defaultWakeWords
 
     var body: some View {
         PageTitle("Talking", "How you start, stop and hand over the mic.")
@@ -384,6 +386,15 @@ private struct TalkingPage: View {
             LabeledRow("Tap \(label) for hands-free (tap again to stop)") {
                 Toggle("", isOn: $tapHandsFree).labelsHidden().toggleStyle(.switch)
             }
+        }
+        Card("Wake word") {
+            LabeledRow("In hands-free, act only when I say its name") {
+                Toggle("", isOn: $wakeOn).labelsHidden().toggleStyle(.switch)
+            }
+            TextField(Controller.defaultWakeWords, text: $wakeWords).textFieldStyle(.roundedBorder).disabled(!wakeOn)
+            Text("Talk with your team while Dive listens: it does nothing until it hears one of these names (comma separated), e.g. \"Doom, YouTube kholo\". Right after it answers you have 8 seconds to reply without the name. Hold the talk key and it always listens to you. Takes effect from the next session.")
+                .font(.caption).foregroundStyle(DashboardView.dim).fixedSize(horizontal: false, vertical: true)
+            Button("Reset to default") { wakeWords = Controller.defaultWakeWords }.buttonStyle(.link)
         }
         Card("Stop words") {
             TextField(Controller.defaultStopWords, text: $stopWords).textFieldStyle(.roundedBorder)

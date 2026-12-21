@@ -33,6 +33,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>NSAppleEventsUsageDescription</key><string>Monster Dive finds the browser tab you already have open (your Gmail, your YouTube) and switches to it instead of opening a new one.</string>
   <key>NSMicrophoneUsageDescription</key><string>Monster Dive listens while you talk to it, so it can do what you ask.</string>
 </dict></plist>
 PLIST

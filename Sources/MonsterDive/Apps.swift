@@ -119,10 +119,42 @@ enum Apps {
         Trace.log("app_not_ready", ["app": app.localizedName ?? "?"])
     }
 
-    static func openURL(_ raw: String, browser: String?) async -> String {
+    /// The model asked for a new tab (open_url / search with new_tab true):
+    /// the next page opens in a new tab even when the site is already open.
+    nonisolated(unsafe) static var wantNewTab = false
+
+    /// Opens a page. If a browser tab is already on that site, Dive switches
+    /// to it and goes there in that tab (or stays, when `sameSiteIsEnough`
+    /// or the page is the same). A new tab only when none is on the site or
+    /// the user asked for a new tab.
+    static func openURL(_ raw: String, browser: String?, sameSiteIsEnough: Bool = false) async -> String {
         var s = raw.trimmingCharacters(in: .whitespaces)
         if !s.contains("://") { s = "https://" + s }
         guard let url = URL(string: s) else { return "error: bad url \(raw)" }
+        let newTab = wantNewTab
+        wantNewTab = false
+        let named = (browser ?? "").trimmingCharacters(in: .whitespaces)
+        if !newTab, ["http", "https"].contains(url.scheme ?? "") {
+            let h = BrowserTabs.host(s)
+            let root = (url.path.isEmpty || url.path == "/") && (url.query ?? "").isEmpty && (url.fragment ?? "").isEmpty
+            let stay = sameSiteIsEnough || root
+            let hit = await MainActorHop.run { () -> BrowserTabs.Hit? in
+                guard let hit = BrowserTabs.find(host: h, path: BrowserTabs.plain(s)) else { return nil }
+                if !named.isEmpty, !hit.browser.lowercased().contains(named.lowercased()) { return nil }
+                // Change the page first (no typing), then bring the tab forward.
+                let same = BrowserTabs.plain(hit.url) == BrowserTabs.plain(s)
+                if !stay && !same && !BrowserTabs.navigate(hit, to: s) { return nil }
+                BrowserTabs.focus(hit)
+                return hit
+            }
+            if let hit {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                if stay || BrowserTabs.plain(hit.url) == BrowserTabs.plain(s) {
+                    return "switched to the \(h) tab that was already open (no new tab)"
+                }
+                return "opened \(url.absoluteString) in the \(h) tab that was already open (no new tab)"
+            }
+        }
         let cfg = NSWorkspace.OpenConfiguration()
         cfg.activates = true
         do {
@@ -145,6 +177,20 @@ enum Apps {
         let q = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&+=?#"))) ?? query
         let template = searchURLs[key] ?? "https://www.google.com/search?q=%@"
         let target = template.replacingOccurrences(of: "%@", with: searchURLs[key] == nil ? "\(q)+site:\(key)" : q)
+        // The site is already open in a tab: search there with its own box.
+        let ownBox: Set<String> = ["youtube", "amazon", "flipkart", "github", "reddit", "wikipedia", "linkedin", "x", "swiggy", "zomato", "spotify", "gmail", "blinkit", "zepto"]
+        if !wantNewTab, ownBox.contains(key) {
+            let h = BrowserTabs.host(target)
+            let found = await MainActorHop.run { () -> Bool in
+                guard let hit = BrowserTabs.find(host: h) else { return false }
+                BrowserTabs.focus(hit); return true
+            }
+            if found {
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                // Only type once that tab is really in front.
+                if Macros.onSite(key.split(separator: " ").first.map(String.init) ?? key), await Macros.searchOnPage(query) { return "searched \"\(query)\" with the search box of the \(h) tab that was already open (no new tab)" }
+            }
+        }
         return await openURL(target, browser: browser)
     }
 }

@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// What the voice model can do. Each tool is one fast, direct step.
 enum Tools {
@@ -12,11 +13,11 @@ enum Tools {
          "description": "Open or switch to a Mac app by name (Chrome, Notes, Settings, WhatsApp...). If no such app exists it opens the matching website.",
          "parametersJsonSchema": obj(["name": str], required: ["name"])],
         ["name": "open_url",
-         "description": "Open a web address in the browser. Use for any website. Optional browser: Chrome, Safari, Arc, Brave.",
-         "parametersJsonSchema": obj(["url": str, "browser": str], required: ["url"])],
+         "description": "Open a web address in the browser. Use for any website. If a tab is already open on that site, Dive switches to that tab and uses it (no new tab). new_tab true only when the user clearly says 'new tab'. Optional browser: Chrome, Safari, Arc, Brave.",
+         "parametersJsonSchema": obj(["url": str, "browser": str, "new_tab": ["type": "boolean"]], required: ["url"])],
         ["name": "search",
-         "description": "Search a site directly in one step: youtube, google, amazon, amazon fresh, flipkart, flipkart minutes, blinkit, zepto, flights (Google Flights, e.g. 'flights from Indore to Delhi tomorrow'), instagram, maps, wikipedia, github, reddit, x, linkedin, spotify, gmail, images, news, swiggy, zomato. Always use this instead of clicking a search box.",
-         "parametersJsonSchema": obj(["site": str, "query": str, "browser": str], required: ["site", "query"])],
+         "description": "Search a site directly in one step: youtube, google, amazon, amazon fresh, flipkart, flipkart minutes, blinkit, zepto, flights (Google Flights, e.g. 'flights from Indore to Delhi tomorrow'), instagram, maps, wikipedia, github, reddit, x, linkedin, spotify, gmail, images, news, swiggy, zomato. Always use this instead of clicking a search box. If the site is already open in a tab, it searches there with the site's own search box (no new tab). new_tab true only when the user clearly says 'new tab'.",
+         "parametersJsonSchema": obj(["site": str, "query": str, "browser": str, "new_tab": ["type": "boolean"]], required: ["site", "query"])],
         ["name": "look",
          "description": "See the screen: returns a numbered list of the front window's buttons, links and fields with positions on a 0-1000 grid. A screenshot comes along only when the list is thin or picture is true. Call it only when you need to find something on the screen.",
          "parametersJsonSchema": obj(["picture": ["type": "boolean"]], required: [])],
@@ -43,7 +44,7 @@ enum Tools {
          "parametersJsonSchema": obj(["url": str, "contains": str, "count": ["type": "integer"]], required: ["url"])],
         ["name": "gmail_draft",
          "description": "Fast power move: opens Gmail, presses Compose and types to, subject and body like a person; Gmail saves it as a draft. Never sent. Write {clipboard} in the body to insert what copy_links just copied (use it when both run in the same turn).",
-         "parametersJsonSchema": obj(["to": str, "subject": str, "body": str], required: ["to", "body"])],
+         "parametersJsonSchema": obj(["to": str, "subject": str, "body": str, "new_tab": ["type": "boolean"]], required: ["to", "body"])],
         ["name": "window",
          "description": "Move, size or minimize a window (the front app's, or app's). action: minimize, restore, minimize_all, full, left_half, right_half, top_half, bottom_half, top_left, top_right, bottom_left, bottom_right, left_third, middle_third, right_third, center. Use for split screen, half screen, corners, minimize, maximize.",
          "parametersJsonSchema": obj(["action": str, "app": str], required: ["action"])],
@@ -65,6 +66,12 @@ enum Tools {
         ["name": "media",
          "description": "Control what is playing (YouTube in any browser, Spotify, Music...) like the keyboard's media keys, whatever window has focus: pause, play, play_pause, next, previous, mute, volume_up, volume_down. Always use this to pause, play or skip a video or song. Use pause / play (not play_pause) when the user says which: Dive then watches the screen and reports whether the video really stopped or started.",
          "parametersJsonSchema": obj(["action": ["type": "string", "enum": ["pause", "play", "play_pause", "next", "previous", "mute", "volume_up", "volume_down"]]], required: ["action"])],
+        ["name": "show_on_screen",
+         "description": "Draw on the user's screen to SHOW them something (like a teacher's marker on glass; clicks pass through). Use when the user asks to show, point, highlight, circle, mark, underline, 'kahan hai', 'dikhao', 'batao kaise', or to guide them step by step without clicking. marks: list of {kind, target, text, color}. kind: circle (pen circle), highlight (yellow highlighter over text), underline, box, arrow (curved arrow with a note), note (a note card beside it), step (numbered step badges 1,2,3 for a how-to), spotlight (dims everything else), point (Dive's cursor bobbing on it). target: a button/link name, '#n' from look, or ANY text visible on screen (prices, words in images and PDFs work). Or give x,y (and w,h) on the 0-1000 grid of look's screenshot. text: a short label (max ~8 words). caption: one sentence shown at the bottom of the screen. seconds: how long (default 12; 0 = until cleared). add true keeps earlier marks. clear true removes all marks ('hata do', 'clear').",
+         "parametersJsonSchema": obj([
+            "marks": ["type": "array", "items": obj(["kind": ["type": "string", "enum": Annotations.Kind.allCases.map(\.rawValue)], "target": str, "text": str, "color": str,
+                                                     "x": ["type": "number"], "y": ["type": "number"], "w": ["type": "number"], "h": ["type": "number"]], required: ["kind"])],
+            "caption": str, "seconds": ["type": "number"], "add": ["type": "boolean"], "clear": ["type": "boolean"]], required: [])],
         ["name": "scroll",
          "description": "Scroll the front window. direction up or down, amount in screens (default 1).",
          "parametersJsonSchema": obj(["direction": str, "amount": ["type": "number"]], required: ["direction"])],
@@ -84,7 +91,10 @@ enum Tools {
         func s(_ k: String) -> String { (a[k] as? String) ?? (a[k].map { "\($0)" } ?? "") }
         func b(_ k: String) -> Bool { (a[k] as? Bool) ?? false }
         func n(_ k: String) -> Double? { (a[k] as? Double) ?? (a[k] as? Int).map(Double.init) }
-        let needsAX: Set<String> = ["click", "click_at", "type_text", "press_keys", "scroll", "look", "add_to_cart", "copy_links", "read_page", "youtube_comment", "gmail_draft", "window", "arrange_windows"]
+        // An open tab on the site is reused unless the user asked for a new one.
+        Apps.wantNewTab = b("new_tab")
+        defer { Apps.wantNewTab = false }
+        let needsAX: Set<String> = ["click", "click_at", "type_text", "press_keys", "scroll", "look", "add_to_cart", "copy_links", "read_page", "youtube_comment", "gmail_draft", "window", "arrange_windows", "show_on_screen"]
         if needsAX.contains(name) && !AX.trusted {
             return Result(text: "error: Monster Dive needs Accessibility permission (System Settings > Privacy & Security > Accessibility). Tell the user.")
         }
@@ -176,6 +186,8 @@ enum Tools {
         case "press_keys":
             if let err = Input.press(s("keys")) { return Result(text: "error: \(err)") }
             return Result(text: "pressed \(s("keys"))")
+        case "show_on_screen":
+            return Result(text: await annotate(a))
         case "scroll":
             let screens = n("amount") ?? 1
             let lines = Int(screens * 15) * (s("direction").lowercased().hasPrefix("u") ? -1 : 1)
@@ -184,6 +196,47 @@ enum Tools {
         default:
             return Result(text: "error: unknown tool \(name)")
         }
+    }
+
+    static func annotate(_ a: [String: Any]) async -> String {
+        if (a["clear"] as? Bool) == true {
+            await MainActorHop.run { MainActor.assumeIsolated { Annotations.shared.clear() } }
+            return "✓ cleared the marks"
+        }
+        let raw = (a["marks"] as? [[String: Any]]) ?? []
+        let r = Screen.bounds
+        var items: [(Annotations.Kind, CGRect, String, Color)] = []
+        var missing: [String] = []
+        for d in raw.prefix(8) {
+            let kind = Annotations.Kind(rawValue: ((d["kind"] as? String) ?? "circle").lowercased()) ?? .circle
+            let target = (d["target"] as? String) ?? ""
+            let text = (d["text"] as? String) ?? ""
+            func num(_ k: String) -> Double? { (d[k] as? Double) ?? (d[k] as? Int).map(Double.init) }
+            var rect: CGRect?
+            if let x = num("x"), let y = num("y") {
+                let w = num("w") ?? 50, h = num("h") ?? 40
+                // x,y is the centre unless a size came with it
+                let gx = num("w") == nil ? x - w / 2 : x, gy = num("h") == nil ? y - h / 2 : y
+                rect = CGRect(x: r.minX + gx / 1000 * r.width, y: r.minY + gy / 1000 * r.height, width: w / 1000 * r.width, height: h / 1000 * r.height)
+            } else if !target.isEmpty {
+                rect = await Annotations.locate(target)
+            }
+            guard let rect else { missing.append(target.isEmpty ? kind.rawValue : target); continue }
+            items.append((kind, rect, text, Annotations.color((d["color"] as? String) ?? "", for: kind)))
+        }
+        let caption = (a["caption"] as? String) ?? ""
+        let secs = (a["seconds"] as? Double) ?? (a["seconds"] as? Int).map(Double.init) ?? 12
+        let add = (a["add"] as? Bool) ?? false
+        if items.isEmpty && caption.isEmpty {
+            return "✗ NOT SHOWN: could not find \(missing.joined(separator: ", ")) on the screen. Call look, then mark by #number or x,y."
+        }
+        let shown = items
+        await MainActorHop.run { MainActor.assumeIsolated { Annotations.shared.show(shown, caption: caption, seconds: secs, add: add) } }
+        Trace.log("annotate", ["marks": items.map { "\($0.0.rawValue)@\(Int($0.1.minX)),\(Int($0.1.minY)) \($0.2)" }, "missing": missing])
+        var out = "✓ drawn on screen: " + items.map { "\($0.0.rawValue)" + ($0.2.isEmpty ? "" : " \"\($0.2)\"") }.joined(separator: ", ")
+        if !caption.isEmpty { out += "; caption shown" }
+        if !missing.isEmpty { out += ". Not found on screen: \(missing.joined(separator: ", "))" }
+        return out + (secs > 0 ? " (fades in \(Int(secs)) s)" : " (stays until cleared)")
     }
 
     static func click(_ target: String, double: Bool) -> Result {

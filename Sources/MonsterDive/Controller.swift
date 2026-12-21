@@ -21,7 +21,9 @@ final class Controller: ObservableObject {
     private let audio = Audio()
     private var live: Live?
     private var idleTimer: Timer?
-    @Published var mode: Mode = .pushToTalk
+    @Published var mode: Mode = .pushToTalk {
+        didSet { live?.gateOn = mode == .handsFree && Self.wakeOn }
+    }
     /// Microphone audio goes to Gemini only while this is on: while ⌥Space
     /// is held, or all the time in hands-free mode. Read on the audio thread.
     nonisolated(unsafe) var micOpen = false
@@ -45,6 +47,13 @@ final class Controller: ObservableObject {
         return (w.isEmpty ? defaultStopWords : w).split(separator: ",").map { "\"\($0.trimmingCharacters(in: .whitespaces))\"" }.joined(separator: ", ")
     }
     static let tapKey = "tapHandsFree", idleKey = "idleClose"
+    /// Wake word: in hands-free, Dive acts only on speech that names it.
+    nonisolated static let wakeOnKey = "wakeOn", wakeWordsKey = "wakeWords", defaultWakeWords = "doom, doctor doom, dive"
+    nonisolated static var wakeOn: Bool { UserDefaults.standard.object(forKey: wakeOnKey) as? Bool ?? true }
+    nonisolated static var wakeWords: [String] {
+        let w = UserDefaults.standard.string(forKey: wakeWordsKey)?.trimmingCharacters(in: .whitespaces) ?? ""
+        return (w.isEmpty ? defaultWakeWords : w).split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+    }
     /// Started from the dev inbox (my test runs), counted apart in Usage.
     var isTest = false
     private var turnTools: [String] = []
@@ -116,6 +125,8 @@ final class Controller: ObservableObject {
         let l = Live(key: key, model: model, voice: voice,
                      persona: Live.persona(callMe: callMe, language: replyLanguage) + "\n" + skin.persona(name: callMe.isEmpty ? "Sir" : callMe))
         live = l
+        l.wakeWords = Self.wakeWords
+        l.gateOn = mode == .handsFree && Self.wakeOn
         l.onState = { [weak self] s in
             guard let self else { return }
             switch s {

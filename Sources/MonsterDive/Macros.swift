@@ -41,13 +41,17 @@ enum Macros {
         AX.frontIsBrowser && AX.frontWindowTitle.lowercased().contains(word)
     }
 
+    /// Goes to `url`: in the tab already on that site if there is one,
+    /// else in the current tab when that tab is already on this site (the
+    /// shop between searches), else in a new tab.
     static func go(_ url: String) async {
-        if AX.frontIsBrowser {
+        let h = BrowserTabs.host(url)
+        if !Apps.wantNewTab, AX.frontIsBrowser, AX.frontWindowTitle.lowercased().contains(h.split(separator: ".").first.map(String.init) ?? h) {
             _ = Input.press("cmd+l")
             usleep(60_000)
             typeAddress(url)
         } else {
-            _ = await Apps.openURL(url, browser: "Google Chrome")
+            _ = await Apps.openURL(url, browser: nil)
         }
         Tools.lastNavigation = Date()
     }
@@ -451,9 +455,9 @@ enum Macros {
             .replacingOccurrences(of: "%0A", with: "\n").replacingOccurrences(of: "%0a", with: "\n")
         func label(_ it: AX.Item) -> String { AX.norm(it.label) }
         // Like a person: open Gmail (unless it is already open), press Compose.
-        if !onSite("gmail") {
-            if AX.frontIsBrowser { _ = Input.press("cmd+t"); usleep(300_000); typeAddress("https://mail.google.com/mail/u/0/#inbox") }
-            else { _ = await Apps.openURL("https://mail.google.com/mail/u/0/#inbox", browser: "Google Chrome") }
+        // The Gmail tab that is already open, or a new one.
+        if !onSite("gmail") || Apps.wantNewTab {
+            _ = await Apps.openURL("https://mail.google.com/mail/u/0/#inbox", browser: nil, sameSiteIsEnough: true)
             Tools.lastNavigation = Date()
         }
         let inbox = await settle(timeout: 8) { $0.inPage && label($0) == "compose" }
