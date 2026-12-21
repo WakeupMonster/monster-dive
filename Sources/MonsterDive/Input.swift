@@ -142,7 +142,37 @@ enum Input {
     }
 
     /// Clicks at a global point (top-left origin). Moves the cursor there first.
+    /// Dive's own windows (the character the user dragged onto Gmail's
+    /// Compose button) let a click at `p` pass through to the app below;
+    /// returns the windows to restore afterwards.
+    nonisolated(unsafe) static var passed: [(NSWindow, NSPoint)] = []
+    static func letThrough(_ p: CGPoint) {
+        let work = {
+            let h = NSScreen.screens.first?.frame.height ?? 0
+            let cocoa = NSPoint(x: p.x, y: h - p.y)
+            for w in NSApp.windows where w.isVisible && !w.ignoresMouseEvents && w.frame.contains(cocoa) && w.level.rawValue >= NSWindow.Level.floating.rawValue {
+                // Moved off screen for a moment (hiding it was undone at once:
+                // the character shows itself again on every status change).
+                passed.append((w, w.frame.origin))
+                w.setFrameOrigin(NSPoint(x: -30000, y: -30000))
+            }
+        }
+        if Thread.isMainThread {
+            work()
+            // Let the hide reach the window server before the click is sent.
+            if !passed.isEmpty { RunLoop.current.run(until: Date().addingTimeInterval(0.06)) }
+        } else { DispatchQueue.main.sync(execute: work) }
+        if !passed.isEmpty { Trace.log("click_through_own_window", ["count": passed.count, "x": Int(p.x), "y": Int(p.y)]); usleep(30_000) }
+    }
+    static func restoreThrough() {
+        guard !passed.isEmpty else { return }
+        let work = { for (w, o) in passed { w.setFrameOrigin(o) }; passed = [] }
+        if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
+    }
+
     static func click(_ p: CGPoint, double: Bool = false, right: Bool = false) {
+        letThrough(p)
+        defer { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { restoreThrough() } }
         // Put the person's pointer back afterwards: Dive's own (drawn)
         // cursor shows where it clicked, the real one stays theirs.
         let home = CGEvent(source: nil)?.location

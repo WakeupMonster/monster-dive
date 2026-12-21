@@ -448,6 +448,40 @@ enum Macros {
 
     // MARK: - gmail_draft
 
+    /// Puts the cursor in a field: the accessibility focus, then a click.
+    static func focus(_ it: AX.Item) {
+        AXUIElementSetAttributeValue(it.element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        Input.click(it.center)
+    }
+
+    /// The keyboard cursor is in this element (or inside it).
+    static func isFocused(_ it: AX.Item) -> Bool {
+        let sys = AXUIElementCreateSystemWide()
+        var f: AnyObject?
+        guard AXUIElementCopyAttributeValue(sys, kAXFocusedUIElementAttribute as CFString, &f) == .success, let f else { return false }
+        var el = f as! AXUIElement
+        for _ in 0..<4 {
+            if CFEqual(el, it.element) { return true }
+            var p: AnyObject?
+            guard AXUIElementCopyAttributeValue(el, kAXParentAttribute as CFString, &p) == .success, let p else { return false }
+            el = p as! AXUIElement
+        }
+        return false
+    }
+
+    /// The name of the field that has the keyboard cursor, normalised.
+    static func focusedName() -> String {
+        let sys = AXUIElementCreateSystemWide()
+        var f: AnyObject?
+        guard AXUIElementCopyAttributeValue(sys, kAXFocusedUIElementAttribute as CFString, &f) == .success, let f else { return "" }
+        let el = f as! AXUIElement
+        for k in ["AXDescription", "AXTitle", "AXPlaceholderValue", "AXHelp"] {
+            var v: AnyObject?
+            if AXUIElementCopyAttributeValue(el, k as CFString, &v) == .success, let s = v as? String, !s.isEmpty { return AX.norm(s) }
+        }
+        return ""
+    }
+
     static func gmailDraft(to: String, subject: String, body: String) async -> String {
         // {clipboard} is whatever copy_links just copied (the links).
         let clip = await MainActorHop.run { NSPasteboard.general.string(forType: .string) ?? "" }
@@ -466,16 +500,49 @@ enum Macros {
         }
         await MainActorHop.run { AX.show(compose.center, "Compose"); Input.click(compose.center) }
         // The new message window: To has the cursor.
-        let form = await settle(timeout: 5) { $0.inPage && label($0) == "subject" }
-        guard let subj = form.first(where: { $0.inPage && label($0) == "subject" }) else {
+        var form = await settle(timeout: 2.5) { $0.inPage && label($0) == "subject" }
+        if !form.contains(where: { $0.inPage && label($0) == "subject" }) {
+            // The first click right after switching to the tab can only
+            // bring the window forward: press Compose once more.
+            Trace.log("compose_retry")
+            await MainActorHop.run { Input.click(compose.center) }
+            form = await settle(timeout: 4) { $0.inPage && label($0) == "subject" }
+        }
+        guard var subj = form.first(where: { $0.inPage && label($0) == "subject" }) else {
             return "✗ NOT DONE: pressed Compose but the new message window did not open. Nothing was sent."
         }
+        // The window slides open: read the fields again once it has stopped.
+        try? await Task.sleep(nanoseconds: 450_000_000)
+        form = await MainActorHop.run { AX.items(limit: 400, budget: 1.0) }
+        let subs = form.filter { $0.inPage && label($0) == "subject" }
+        Trace.log("gmail_subjects", ["found": subs.map { "\($0.role) \(Int($0.frame.minX)),\(Int($0.frame.minY)) \(Int($0.frame.width))x\(Int($0.frame.height))" }])
+        // The real box: a text field, the lowest one (a new compose window
+        // opens below or beside older ones).
+        if let s2 = subs.filter(\.isField).max(by: { $0.frame.minY < $1.frame.minY }) ?? subs.first { subj = s2 }
         let toBox = form.filter { $0.inPage && $0.isField && (label($0).hasPrefix("to") || label($0).contains("recipient")) }
             .min { abs($0.frame.minY - subj.frame.minY) < abs($1.frame.minY - subj.frame.minY) }
-        if let t = toBox { await MainActorHop.run { Input.click(t.center) }; usleep(150_000) }
+        if let t = toBox { await MainActorHop.run { focus(t) }; usleep(150_000) }
         // A comma turns the address into a chip as typed, without picking a suggestion.
         Input.type(to + ","); usleep(250_000)
-        await MainActorHop.run { Input.click(subj.center) }; usleep(150_000)
+        // Tab from To to Subject, like a person: a click there can land on
+        // Gmail's contact suggestions, which cover the Subject box.
+        _ = Input.press("tab"); usleep(200_000)
+        let box = subj
+        // Gmail moves the cursor a moment after the key: wait for it.
+        func reached() async -> Bool {
+            for _ in 0..<8 {
+                if await MainActorHop.run({ isFocused(box) }) { return true }
+                try? await Task.sleep(nanoseconds: 120_000_000)
+            }
+            return false
+        }
+        var inSubject = await reached()
+        if !inSubject { await MainActorHop.run { focus(box) }; inSubject = await reached() }
+        let where_ = await MainActorHop.run { focusedName() }
+        Trace.log("gmail_subject_focus", ["in_subject": inSubject, "focused": where_])
+        guard inSubject else {
+            return "✗ NOT DONE: wrote the address in Gmail but could not get to the Subject box (the cursor is in \"\(where_)\"). Nothing was sent; the message window is open."
+        }
         Input.type(subject); usleep(100_000)
         // The message box: by its name, or Tab from Subject (Tab never sends).
         let now = await MainActorHop.run { AX.items(limit: 400, budget: 1.0) }
