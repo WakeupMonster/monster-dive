@@ -30,11 +30,17 @@ enum Apps {
         "flipkart minutes": "https://www.flipkart.com/grocery-supermart-store?marketplace=HYPERLOCAL",
         "flipkart minutes cart": "https://www.flipkart.com/viewcart?marketplace=HYPERLOCAL",
         "flipkart cart": "https://www.flipkart.com/viewcart", "amazon cart": "https://www.amazon.in/gp/cart/view.html",
+        "primevideo": "https://www.primevideo.com", "jiohotstar": "https://www.hotstar.com",
+        "sonyliv": "https://www.sonyliv.com", "zee5": "https://www.zee5.com",
         "chatgpt": "https://chatgpt.com", "google flights": "https://www.google.com/travel/flights",
     ]
 
     static let searchURLs: [String: String] = [
         "youtube": "https://www.youtube.com/results?search_query=%@",
+        "primevideo": "https://www.primevideo.com/search/ref=atv_nb_sr?phrase=%@",
+        "hotstar": "https://www.hotstar.com/in/search?q=%@",
+        "jiohotstar": "https://www.hotstar.com/in/search?q=%@",
+        "netflix": "https://www.netflix.com/search?q=%@",
         "google": "https://www.google.com/search?q=%@",
         "amazon": "https://www.amazon.in/s?k=%@",
         "flipkart": "https://www.flipkart.com/search?q=%@",
@@ -62,6 +68,33 @@ enum Apps {
 
     static let folders = ["/Applications", "/System/Applications", "/System/Applications/Utilities",
                           NSHomeDirectory() + "/Applications", "/Applications/Utilities"]
+
+    /// One name for the ways people say a site. Prime Video is not Amazon's
+    /// shop: "Amazon Prime" for a film went to amazon.in every time.
+    static func siteKey(_ raw: String) -> String {
+        var k = raw.lowercased().trimmingCharacters(in: .whitespaces)
+        for p in ["https://", "http://", "www."] where k.hasPrefix(p) { k.removeFirst(p.count) }
+        for e in ["/", ".com", ".in"] where k.hasSuffix(e) { k.removeLast(e.count) }
+        k = k.replacingOccurrences(of: "_", with: " ")
+        let flat = k.replacingOccurrences(of: " ", with: "")
+        if flat.contains("prime") && !flat.contains("primeday") { return "primevideo" }
+        if flat.contains("hotstar") { return "hotstar" }
+        if ["yt", "youtube"].contains(flat) { return "youtube" }
+        if flat == "insta" { return "instagram" }
+        return k
+    }
+
+    /// The user's words name Prime Video, or the tab in front is it: a
+    /// search the model sent to Amazon's shop belongs there.
+    static func meant(_ site: String, request: String) -> String {
+        let key = siteKey(site)
+        guard key == "amazon" else { return key }
+        let r = request.lowercased()
+        let prime = r.contains("prime") || r.contains("प्राइम")
+        let shop = ["cart", "order", "buy", "kharid", "price", "deliver", "कार्ट", "खरीद"].contains(where: r.contains)
+        let watching = AX.frontIsBrowser && AX.frontWindowTitle.lowercased().contains("prime video")
+        return (prime || watching) && !shop ? "primevideo" : key
+    }
 
     static func findApp(_ name: String) -> URL? {
         let want = aliases[name.lowercased()] ?? name
@@ -98,7 +131,7 @@ enum Apps {
                 return "opened \(url.deletingPathExtension().lastPathComponent)"
             } catch { return "error: \(error.localizedDescription)" }
         }
-        if let site = sites[n.lowercased()] { return await openURL(site, browser: nil) }
+        if let site = sites[n.lowercased()] ?? sites[siteKey(n)] { return await openURL(site, browser: nil) }
         return "error: no app called \(n) is installed. Use open_url for a website."
     }
 
@@ -175,7 +208,12 @@ enum Apps {
     static func search(site: String, query: String, browser: String?, ownPage: String = "") async -> String {
         // The user's own handle: their page, not a list of look-alikes.
         if !ownPage.isEmpty { return await openURL(ownPage, browser: browser) + " (the user's own page)" }
-        let key = site.lowercased().replacingOccurrences(of: ".com", with: "").replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
+        let key = meant(site, request: Live.requestNow)
+        // "Search here": the page in front, with its own box.
+        if ["here", "this page", "this tab", "current", "current page", ""].contains(key) {
+            if await Macros.searchOnPage(query) { return "searched \"\(query)\" with the search box of the page in front" }
+            return "✗ NOT DONE: this page shows no search box. Look, then press its search icon."
+        }
         let q = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&+=?#"))) ?? query
         let template = searchURLs[key] ?? "https://www.google.com/search?q=%@"
         let target = template.replacingOccurrences(of: "%@", with: searchURLs[key] == nil ? "\(q)+site:\(key)" : q)

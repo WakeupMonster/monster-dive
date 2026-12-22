@@ -16,7 +16,7 @@ enum Tools {
          "description": "Open a web address in the browser. Use for any website. If a tab is already open on that site, Dive switches to that tab and uses it (no new tab). new_tab true only when the user clearly says 'new tab'. Optional browser: Chrome, Safari, Arc, Brave.",
          "parametersJsonSchema": obj(["url": str, "browser": str, "new_tab": ["type": "boolean"]], required: ["url"])],
         ["name": "search",
-         "description": "Search a site directly in one step: youtube, google, amazon, amazon fresh, flipkart, flipkart minutes, blinkit, zepto, flights (Google Flights, e.g. 'flights from Indore to Delhi tomorrow'), instagram, maps, wikipedia, github, reddit, x, linkedin, spotify, gmail, images, news, swiggy, zomato. Always use this instead of clicking a search box. If the site is already open in a tab, it searches there with the site's own search box (no new tab). new_tab true only when the user clearly says 'new tab'.",
+         "description": "Search a site directly in one step: youtube, google, amazon, amazon fresh, flipkart, flipkart minutes, blinkit, zepto, flights (Google Flights, e.g. 'flights from Indore to Delhi tomorrow'), instagram, maps, wikipedia, github, reddit, x, linkedin, spotify, gmail, images, news, swiggy, zomato, primevideo (films and series on Amazon Prime / Prime Video; amazon is only the shop), hotstar, netflix. site \"here\" searches the page in front with its own box: use it for \"isi pe / yahan / is tab mein search karo\". Always use this instead of clicking a search box. If the site is already open in a tab, it searches there with the site's own search box (no new tab). new_tab true only when the user clearly says 'new tab'.",
          "parametersJsonSchema": obj(["site": str, "query": str, "browser": str, "new_tab": ["type": "boolean"]], required: ["site", "query"])],
         ["name": "look",
          "description": "See the screen: returns a numbered list of the front window's buttons, links and fields with positions on a 0-1000 grid. A screenshot comes along only when the list is thin or picture is true. Call it only when you need to find something on the screen.",
@@ -72,6 +72,9 @@ enum Tools {
         ["name": "media",
          "description": "Control what is playing (YouTube in any browser, Spotify, Music...) like the keyboard's media keys, whatever window has focus: pause, play, play_pause, next, previous, mute, volume_up, volume_down. Always use this to pause, play or skip a video or song. Use pause / play (not play_pause) when the user says which: Dive then watches the screen and reports whether the video really stopped or started.",
          "parametersJsonSchema": obj(["action": ["type": "string", "enum": ["pause", "play", "play_pause", "next", "previous", "mute", "volume_up", "volume_down"]]], required: ["action"])],
+        ["name": "seek_video",
+         "description": "Jump inside the video on screen: 'aage badhao', '15 minute forward', '50 seconds skip', 'peeche karo', '10 minute pe le jao'. by_seconds: forward (positive) or back (negative) from now. to_seconds: a time from the start. Reports the time the player shows afterwards. The only way to do this; never click around for it.",
+         "parametersJsonSchema": obj(["by_seconds": ["type": "number"], "to_seconds": ["type": "number"]], required: [])],
         ["name": "show_on_screen",
          "description": "Draw on the user's screen to SHOW them something (like a teacher's marker on glass; clicks pass through). Use when the user asks to show, point, highlight, circle, mark, underline, 'kahan hai', 'dikhao', 'batao kaise', or to guide them step by step without clicking. marks: list of {kind, target, text, color}. kind: circle (pen circle), highlight (yellow highlighter over text), underline, box, arrow (curved arrow with a note), note (a note card beside it), step (numbered step badges 1,2,3 for a how-to), spotlight (dims everything else), point (Dive's cursor bobbing on it). target: a button/link name, '#n' from look, or ANY text visible on screen (prices, words in images and PDFs work). Or give x,y (and w,h) on the 0-1000 grid of look's screenshot. text: a short label (max ~8 words). caption: one sentence shown at the bottom of the screen. seconds: how long (default 12; 0 = until cleared). add true keeps earlier marks. clear true removes all marks ('hata do', 'clear').",
          "parametersJsonSchema": obj([
@@ -100,7 +103,7 @@ enum Tools {
         // An open tab on the site is reused unless the user asked for a new one.
         Apps.wantNewTab = b("new_tab")
         defer { Apps.wantNewTab = false }
-        let needsAX: Set<String> = ["click", "click_at", "type_text", "press_keys", "scroll", "look", "add_to_cart", "copy_links", "read_page", "youtube_comment", "gmail_draft", "whatsapp_send", "whatsapp_delete", "window", "arrange_windows", "show_on_screen"]
+        let needsAX: Set<String> = ["click", "click_at", "type_text", "press_keys", "scroll", "look", "add_to_cart", "copy_links", "read_page", "youtube_comment", "gmail_draft", "whatsapp_send", "whatsapp_delete", "window", "arrange_windows", "show_on_screen", "seek_video"]
         if needsAX.contains(name) && !AX.trusted {
             return Result(text: "error: Monster Dive needs Accessibility permission (System Settings > Privacy & Security > Accessibility). Tell the user.")
         }
@@ -194,6 +197,9 @@ enum Tools {
             if act == "pause" || act == "play" { return Result(text: await Motion.mediaVerified(play: act == "play")) }
             if let err = Input.media(act) { return Result(text: "error: \(err)") }
             return Result(text: "sent \(act) to what is playing")
+        case "seek_video":
+            guard n("by_seconds") != nil || n("to_seconds") != nil else { return Result(text: "error: by_seconds or to_seconds needed") }
+            return Result(text: await Seek.run(by: n("by_seconds"), to: n("to_seconds")))
         case "press_keys":
             if let err = Input.press(s("keys")) { return Result(text: "error: \(err)") }
             return Result(text: "pressed \(s("keys"))")

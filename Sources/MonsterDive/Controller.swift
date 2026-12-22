@@ -61,6 +61,7 @@ final class Controller: ObservableObject {
     var isTest = false
     /// Dev: a recorded sentence instead of the microphone, answers unheard.
     private var silentTest = false
+    func devDrop() { live?.devDrop() }
     func hear(wav path: String) {
         if !on { silentTest = true; isTest = true; mode = .handsFree; micOpen = false; start() }
         guard silentTest, let d = FileManager.default.contents(atPath: path), d.count > 4096 else { return }
@@ -214,11 +215,12 @@ final class Controller: ObservableObject {
             l?.sendAudio(pcm)
         }
         audio.onLevel = { [weak self] v in DispatchQueue.main.async { self?.level = v } }
+        // Connect first: the microphone can take 3 s to start the first time.
+        l.connect()
         do { if !silentTest { try audio.start() } } catch {
             show(problem: "Microphone unavailable: \(error.localizedDescription)")
             return
         }
-        l.connect()
     }
 
     nonisolated static var dayKey: String {
@@ -303,6 +305,7 @@ final class Controller: ObservableObject {
         case "copy_links": return "Copying links"
         case "whatsapp_send": return "WhatsApp to \(s("contact"))"
         case "whatsapp_delete": return "Deleting the message"
+        case "seek_video": return "Moving the video"
         case "gmail_draft": return "Writing a Gmail draft"
         case "read_page": return "Reading the page"
         case "window": return "Arranging the window"

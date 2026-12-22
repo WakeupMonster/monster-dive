@@ -38,6 +38,8 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     - Site searches ("YouTube pe X search karo"): one search call. Websites: open_url. Both reuse a tab that is already open on that site (the user's Gmail or YouTube tab) and only open a new tab when none is open. Never press cmd+t yourself. Set new_tab true only when the user clearly says "new tab" / "naya tab".
     - Apps: open_app. Then click things by visible name; call look only when you don't know what is on screen, then click by #number.
     - Spoken names are exact text: "rajat dot ships" is "rajat.ships". Keep handles, emails and URLs exact.
+    - Amazon Prime / Prime Video (films, series) is site "primevideo", never "amazon". "Isi pe / yahan / is tab mein search karo" is site "here".
+    - Moving inside a video ("15 minute aage", "50 second skip", "peeche karo"): seek_video. "Skip ad / skip intro": look and press that button.
     - Calculator: for a new calculation press escape first (clear). Then type one operation at a time with type_text, each ending in "=" and submit false: "2+2=", then "/70=", then "+11111111111=". Never use brackets. To continue from the result on screen, type only the operator and number, e.g. "+4=". After the last step call look and say the exact number shown on the display.
     - Pause, play, resume, next or previous for a video or song ("video pause karo", "gaana chalao"): use the media tool, never Space or a click. Do not claim it worked unless the tool succeeded; if the user says it didn't, look at the screen and click the player's play/pause button.
     - Shopping (Flipkart Minutes, Amazon, Blinkit...): for each item: search, look, click the Add button of the product whose name matches what the user asked (not a different product), then look again and confirm the button now shows a quantity or the cart count went up before the next item. If an item isn't available, skip it and say so. For "2 packets" press + once after Add. Never place an order or press Buy/Place order/Checkout unless the user clearly asks. At the end, open the cart, look, and report exactly what is in it.
@@ -135,6 +137,9 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     private var utterance = "", utteranceOpen = false, noted = false
     private var lastReply = ""
     private var judging = false, judgeRound = 0
+    private var unknown = ""
+    /// The newest request, for tools that need the user's own words.
+    nonisolated(unsafe) static var requestNow = ""
     private var heldCalls: [[String: Any]] = [], heldAudio: [Data] = [], heldSaid = ""
     /// What the user asked, newest last. Goes back to the model with every
     /// tool result: Gemini trims old parts of a long talk, and trimmed away
@@ -189,11 +194,23 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
             ear = gateOn ? .unjudged : .yes
         }
         utterance += text
+        // Words were added: an answer about the shorter sentence is void.
+        if judging, ear == .unjudged { judgeRound += 1; judging = false }
         if !gateOn { ear = .yes }
         if ear != .yes, Live.names(utterance, words: wakeWords) {
             Trace.log("wake_word", ["text": utterance])
             accept()
         } else if ear == .yes { note() }
+        else if taskOpen || Date() < engagedUntil {
+            // Ask as soon as the sentence rests, not only when the model acts.
+            let round = judgeRound, now = utterance
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                self?.session.delegateQueue.addOperation {
+                    guard let self, round == self.judgeRound, now == self.utterance, self.ear == .unjudged else { return }
+                    self.judge()
+                }
+            }
+        }
     }
 
     /// The sentence is for Dive: remember it, let held work through.
@@ -210,6 +227,7 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
         if noted, !requests.isEmpty { requests[requests.count - 1] = t } else { requests.append(t); noted = true }
         if requests.count > 4 { requests.removeFirst(requests.count - 4) }
         doneSinceUser = []
+        Live.requestNow = t
     }
 
     private func dropHeld() {
@@ -241,14 +259,23 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     /// Asks Ears about the current sentence, once.
     private func judge() {
         guard !judging else { return }
+        if unknown == utterance, !unknown.isEmpty, !heldCalls.isEmpty {
+            // Already asked, no answer: decide here.
+            if Ears.fallback(utterance, calls: heldCalls.map { $0["name"] as? String ?? "" }) { accept(); return }
+        }
         judging = true
         let round = judgeRound, text = utterance
         let names = wakeWords, recent = requests, reply = lastReply, k = key
         Task {
-            let mine = text.isEmpty ? false : await Ears.isForDive(text, names: names, recent: recent, lastReply: reply, key: k)
+            let verdict = text.isEmpty ? false : await Ears.isForDive(text, names: names, recent: recent, lastReply: reply, key: k)
             self.session.delegateQueue.addOperation {
                 guard round == self.judgeRound, self.ear == .unjudged else { return }
-                if mine { self.accept(); return }
+                if verdict == nil && self.heldCalls.isEmpty && !Ears.soundsLikeCommand(text) {
+                    // Unknown: leave it open, the model may still want to act.
+                    self.judging = false; self.unknown = text
+                    return
+                }
+                if verdict ?? Ears.fallback(text, calls: self.heldCalls.map { $0["name"] as? String ?? "" }) { self.accept(); return }
                 self.judging = false
                 let calls = self.heldCalls
                 self.heldCalls = []; self.heldAudio = []; self.heldSaid = ""
@@ -380,14 +407,16 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     private func send(_ obj: [String: Any]) {
         guard let data = try? JSONSerialization.data(withJSONObject: obj),
               let text = String(data: data, encoding: .utf8) else { return }
-        socket?.send(.string(text)) { [weak self] err in
-            if let err { self?.fail("send: \(err.localizedDescription)") }
+        let line = socket
+        line?.send(.string(text)) { [weak self] err in
+            if let err, line === self?.socket { self?.fail("send: \(err.localizedDescription)") }
         }
     }
 
     private func receive() {
-        socket?.receive { [weak self] result in
-            guard let self else { return }
+        let line = socket
+        line?.receive { [weak self] result in
+            guard let self, line === self.socket else { return }
             switch result {
             case .failure(let err):
                 if self.state != .closed { self.fail("receive: \(err.localizedDescription)") }
@@ -406,7 +435,34 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
         }
     }
 
+    /// The line dropped in the middle of a talk: come back with the same
+    /// memory instead of ending the session.
+    private var drops: [Date] = []
+    private var unfinished = false
+    func devDrop() { socket?.cancel(with: .goingAway, reason: nil) }
+    private func reconnect(_ why: String) -> Bool {
+        drops = drops.filter { Date().timeIntervalSince($0) < 60 }
+        guard state != .closed, resumeHandle != nil, drops.count < 4 else { return false }
+        drops.append(Date())
+        Trace.log("live_reconnect", ["why": why, "try": drops.count])
+        let old = socket
+        socket = nil
+        old?.cancel()
+        state = .connecting
+        unfinished = unfinished || taskOpen
+        taskOpen = false; turnHadCalls = false; utteranceOpen = false
+        heardText = ""; saidText = ""; turnHadAudio = false
+        heldCalls = []; heldAudio = []; heldSaid = ""; judgeRound += 1; judging = false
+        DispatchQueue.main.async { self.pendingCalls = [] }
+        DispatchQueue.global().asyncAfter(deadline: .now() + (drops.count == 1 ? 0.1 : 1.5)) { [weak self] in
+            guard let self, self.state == .connecting else { return }
+            self.connect()
+        }
+        return true
+    }
+
     private func fail(_ why: String) {
+        if reconnect(why) { return }
         Trace.log("live_error", ["error": why])
         set(.closed)
         DispatchQueue.main.async { self.onError?(why) }
@@ -425,6 +481,11 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
             let held = early
             early = []
             for chunk in held { sendAudio(chunk) }
+            if unfinished, let r = requests.last {
+                unfinished = false
+                ear = .yes; mayspeak = true; mayspeakText = true
+                send(["clientContent": ["turns": [["role": "user", "parts": [["text": "(The connection dropped for a moment in the middle of my request: \"\(r)\". Some of it may already be done: look at the screen first, then finish only what is left. Never send or delete a message a second time.)"]]]], "turnComplete": true]])
+            }
             return
         }
         if let u = e["usageMetadata"] as? [String: Any] { usage(u) }
@@ -468,7 +529,7 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
             if content["turnComplete"] as? Bool == true {
                 DispatchQueue.main.async { self.flushCalls() }
                 utteranceOpen = false
-                if !heardText.isEmpty { Trace.log(addressed ? "heard" : "heard_not_for_me", ["text": heardText]) }
+                if !heardText.isEmpty { Trace.log(ear == .yes ? "heard" : ear == .unjudged ? "heard_checking" : "heard_not_for_me", ["text": heardText]) }
                 // The model's last turn of a job (it spoke, no more tools):
                 // the job is over; a short reply right after needs no name.
                 if !turnHadCalls && heldCalls.isEmpty && ear == .yes {
@@ -544,7 +605,7 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
         // Repeats inside one batch are deliberate ("down" three times).
         var batchSigs: Set<String> = []
         var okSigs: Set<String> = []
-        var openedInBatch = false
+        var openedInBatch = false, openedSite = "-"
         defer { doneSinceUser.formUnion(okSigs) }
         for (index, c) in calls.enumerated() {
             let name = c["name"] as? String ?? ""
@@ -557,12 +618,15 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
             // One page at a time: four searches at once opened four tabs and
             // the model lost track of which item it was adding.
             if ["search", "open_url", "open_app"].contains(name) {
-                if openedInBatch {
+                let sameSite = name == "search" && Apps.meant(args["site"] as? String ?? "", request: Live.requestNow) == openedSite
+                if openedInBatch && !sameSite {
                     responses.append(["id": id, "name": name, "response": ["result": "not run: open one page at a time. Finish what you are doing on the page just opened, then ask for this one."]])
                     Trace.log("tool_deferred", ["name": name, "args": args])
                     continue
                 }
                 openedInBatch = true
+                let place = Apps.meant(BrowserTabs.host((args["url"] ?? args["name"]) as? String ?? ""), request: Live.requestNow)
+                openedSite = place == "primevideo" || Apps.searchURLs[place] != nil ? place : ""
             }
             let sig = name + ":" + ((try? JSONSerialization.data(withJSONObject: args, options: [.sortedKeys]))
                 .flatMap { String(data: $0, encoding: .utf8) } ?? "")
@@ -620,6 +684,9 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
                     didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
         let why = reason.flatMap { String(data: $0, encoding: .utf8) } ?? ""
         Trace.log("live_closed", ["code": closeCode.rawValue, "reason": why])
+        guard webSocketTask === socket else { return }
+        let refused = why.lowercased().contains("key") || why.lowercased().contains("quota") || closeCode == .policyViolation
+        if !refused, reconnect("closed \(closeCode.rawValue) \(why)") { return }
         if state != .closed {
             set(.closed)
             if !why.isEmpty { DispatchQueue.main.async { self.onError?(why) } }

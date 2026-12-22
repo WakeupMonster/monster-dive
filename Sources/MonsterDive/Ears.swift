@@ -16,17 +16,39 @@ enum Ears {
         }
     }
 
+    private static func ask(_ model: String, _ body: Data, _ key: String) async -> Bool? {
+        var r = URLRequest(url: URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent")!)
+        r.httpMethod = "POST"
+        r.timeoutInterval = 2.2
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+        r.httpBody = body
+        guard let (d, _) = try? await URLSession.shared.data(for: r),
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
+        let parts = (((o["candidates"] as? [[String: Any]])?.first?["content"] as? [String: Any])?["parts"] as? [[String: Any]]) ?? []
+        let t = parts.compactMap { $0["text"] as? String }.joined()
+        return (try? JSONSerialization.jsonObject(with: Data(t.utf8)) as? [String: Any])?["for_assistant"] as? Bool
+    }
+
+    /// No answer from the small models: the voice model itself wanted to act
+    /// on the sentence, which is a good sign. Allow what is easy to undo;
+    /// anything that writes or sends needs a plain command.
+    static func fallback(_ text: String, calls: [String]) -> Bool {
+        let safe: Set<String> = ["open_url", "open_app", "search", "look", "scroll", "media", "seek_video", "system", "read_page", "read_links", "window", "arrange_windows", "show_on_screen"]
+        return soundsLikeCommand(text) || (!calls.isEmpty && calls.allSatisfy(safe.contains))
+    }
+
     /// A computer verb and a thing on the computer in the same sentence.
     static func soundsLikeCommand(_ text: String) -> Bool {
         let t = " " + text.lowercased() + " "
-        let verbs = ["open", "khol", "search", "play", "pause", "scroll", "click", "like kar", "close", "band kar", "chala", "skip", "copy", "delete", "minimi", "dikha", "highlight", "type", "laga", "chale jao", "pe jao",
+        let verbs = ["open", "khol", "search", "play", "pause", "scroll", "click", "like kar", "close", "band kar", "chala", "skip", "copy", "delete", "minimi", "dikha", "aage", "peeche", "forward", "dekhna hai", "dekhni hai", "dhoond", "highlight", "type", "laga", "chale jao", "pe jao",
                      "खोल", "सर्च", "प्ले", "पॉज", "स्क्रॉल", "क्लिक", "लाइक", "बंद कर", "चला", "स्किप", "कॉपी", "डिलीट", "दिखा", "हाईलाइट", "लगा", "चले जाओ"]
-        let things = ["youtube", "video", "tab", "window", "screen", "page", "channel", "link", "chrome", "gmail", "whatsapp", "instagram", "google", "volume", "song", "gaana", "gaane", " ad ", "comment", "reel", "isko", "isse", "ye ", "button", "message", "neeche", "upar", "down", " up ",
+        let things = ["youtube", "video", "tab", "window", "screen", "page", "channel", "link", "chrome", "gmail", "whatsapp", "instagram", "google", "volume", "song", "gaana", "gaane", " ad ", "comment", "reel", "prime", "movie", "series", "news", "icon", "isko", "isse", "ye ", "button", "message", "neeche", "upar", "down", " up ",
                       "यूट्यूब", "वीडियो", "टैब", "विंडो", "स्क्रीन", "पेज", "चैनल", "लिंक", "व्हाट्सएप", "गाना", "गाने", "सॉन्ग", "ऐड", "इसको", "इसे", "यह", "नीचे", "ऊपर", "मैसेज"]
         return verbs.contains(where: t.contains) && things.contains(where: t.contains) && !t.contains("subscribe") && !t.contains("doston") && !t.contains("guys")
     }
 
-    static func isForDive(_ text: String, names: [String], recent: [String], lastReply: String, key: String) async -> Bool {
+    static func isForDive(_ text: String, names: [String], recent: [String], lastReply: String, key: String) async -> Bool? {
         let started = Date()
         let prompt = """
         A voice assistant called \(names.joined(separator: " / ")) controls the user's Mac (open sites, search, play, pause, like, click, scroll, send, delete, window control, answer questions). \
@@ -43,28 +65,23 @@ enum Ears {
             "generationConfig": ["temperature": 0, "maxOutputTokens": 60, "thinkingConfig": ["thinkingLevel": "minimal"], "responseMimeType": "application/json",
                                  "responseSchema": ["type": "OBJECT", "properties": ["for_assistant": ["type": "BOOLEAN"]], "required": ["for_assistant"]]],
         ]
-        var answer = false, note = "", used = ""
-        for model in models {
-          note = ""; used = model
-          do {
-            var r = URLRequest(url: URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent")!)
-            r.httpMethod = "POST"
-            r.timeoutInterval = 2.5
-            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            r.setValue(key, forHTTPHeaderField: "x-goog-api-key")
-            r.httpBody = try JSONSerialization.data(withJSONObject: body)
-            let (d, resp) = try await URLSession.shared.data(for: r)
-            let o = try JSONSerialization.jsonObject(with: d) as? [String: Any]
-            let parts = (((o?["candidates"] as? [[String: Any]])?.first?["content"] as? [String: Any])?["parts"] as? [[String: Any]]) ?? []
-            let t = parts.compactMap { $0["text"] as? String }.joined()
-            if let j = try? JSONSerialization.jsonObject(with: Data(t.utf8)) as? [String: Any], let v = j["for_assistant"] as? Bool { answer = v }
-            else { note = "http \((resp as? HTTPURLResponse)?.statusCode ?? 0): no answer \(String(decoding: d.prefix(200), as: UTF8.self))" }
-          } catch { note = error.localizedDescription }
-          if note.isEmpty || !note.contains("429") { break }
+        // Both small models race (the second starts a little later): one of
+        // them is often overloaded for seconds.
+        let payload = try? JSONSerialization.data(withJSONObject: body)
+        let won: (Bool, String)? = await withTaskGroup(of: (Bool, String)?.self) { g in
+            for (i, m) in models.enumerated() {
+                g.addTask {
+                    if i > 0 { try? await Task.sleep(nanoseconds: 500_000_000) }
+                    if Task.isCancelled { return nil }
+                    guard let p = payload, let v = await ask(m, p, key) else { return nil }
+                    return (v, m)
+                }
+            }
+            for await r in g { if let r { g.cancelAll(); return r } }
+            return nil
         }
-        // No answer (offline, over the quota): a plain rule on the Mac decides.
-        if !note.isEmpty { answer = soundsLikeCommand(text) }
-        Trace.log("judge", ["text": text, "for_me": answer, "took_ms": Int(Date().timeIntervalSince(started) * 1000), "model": used, "note": note])
+        let answer = won?.0, used = won?.1 ?? "none", note = won == nil ? "no answer" : ""
+        Trace.log("judge", ["text": text, "for_me": answer.map { $0 ? "yes" : "no" } ?? "unknown", "took_ms": Int(Date().timeIntervalSince(started) * 1000), "model": used, "note": note])
         return answer
     }
 }

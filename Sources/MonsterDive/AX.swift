@@ -283,7 +283,16 @@ enum AX {
             if it.inPage { s += 5 }
             return s
         }
-        return items.map { ($0, score($0)) }.filter { $0.1 > 0 }.max { $0.1 < $1.1 }?.0
+        if let best = items.map({ ($0, score($0)) }).filter({ $0.1 > 0 }).max(by: { $0.1 < $1.1 })?.0 { return best }
+        // A long title read a little wrong ("Will When Will the…"): the item
+        // sharing most of its words, when it is clearly the closest.
+        let want = Set(t.split(separator: " "))
+        guard want.count >= 5 else { return nil }
+        let close = items.map { it -> (Item, Double) in
+            let w = Set(norm(it.label).split(separator: " "))
+            return (it, w.count < 4 ? 0 : Double(w.intersection(want).count) / Double(min(w.count, want.count)))
+        }.filter { $0.1 >= 0.75 }
+        return close.max { $0.1 < $1.1 }?.0
     }
 
     /// Press (or focus, for a field) an element. Falls back to a real click.
