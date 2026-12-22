@@ -317,6 +317,9 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
         DispatchQueue.main.async { self.onState?(s) }
     }
 
+    /// Dev: a lower limit forces a trim in the middle of a short job.
+    static var trimAt: Int { let v = UserDefaults.standard.integer(forKey: "trimAt"); return v > 0 ? v : 42000 }
+
     private func setup() -> [String: Any] {
         var setup: [String: Any] = [
             "model": "models/" + model,
@@ -332,7 +335,7 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
             // tokens for one cart): compress the old part early.
             // The target must stay well above the instructions and tools
             // (about 11,500 tokens): at 10,000 nothing else survived.
-            "contextWindowCompression": ["triggerTokens": 42000, "slidingWindow": ["targetTokens": 26000]],
+            "contextWindowCompression": ["triggerTokens": Live.trimAt, "slidingWindow": ["targetTokens": min(26000, Live.trimAt * 5 / 8)]],
             "tools": [["functionDeclarations": Tools.declarations]],
         ]
         setup["sessionResumption"] = resumeHandle.map { ["handle": $0] } ?? [:]
