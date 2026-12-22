@@ -14,13 +14,19 @@ enum Seek {
             }
             try? await Task.sleep(nanoseconds: 350_000_000)
             let items = await MainActorHop.run { AX.items(limit: 1500, budget: 1.2, cap: 1500) }
+            var found: [(item: AX.Item, now: Double, end: Double)] = []
             for it in items where it.inPage && it.role == "AXSlider" && !AX.norm(it.label).contains("volume") && it.frame.width > 200 {
                 func num(_ k: String) -> Double? {
                     let v = AX.attr(it.element, k)
                     return (v as? NSNumber)?.doubleValue ?? (v as? String).flatMap(Double.init)
                 }
-                if let now = num(kAXValueAttribute), let end = num(kAXMaxValueAttribute), end > 1 { return (it, now, end) }
+                if let now = num(kAXValueAttribute), let end = num(kAXMaxValueAttribute), end > 1 { found.append((it, now, end)) }
             }
+            // Pages can hold several bars: the player's own says "seek".
+            let best = found.first { AX.norm($0.item.label).contains("seek") } ?? found.max { $0.item.frame.width < $1.item.frame.width }
+            let ad = items.contains { $0.inPage && ["skip ad", "skip ads", "sponsored", "visit advertiser"].contains(where: AX.norm($0.label).hasPrefix) }
+            Trace.log("seek_bars", ["bars": found.map { "\($0.item.label.prefix(60)) \($0.now)/\($0.end) w\(Int($0.item.frame.width))" }, "ad": ad])
+            if let best { return best }
         }
         return nil
     }
@@ -48,8 +54,11 @@ enum Seek {
         await MainActorHop.run { Input.click(CGPoint(x: f.minX + f.width * CGFloat(target / b.end), y: f.midY)) }
         try? await Task.sleep(nanoseconds: 700_000_000)
         guard let after = await bar() else { return "NOT CONFIRMED: pressed the time bar at \(clock(target)), but could not read the time afterwards" }
-        let slack = max(12, b.end / Double(f.width) * 4)
-        if abs(after.now - target) <= slack { return "✓ SEEN ON SCREEN: the video is now at \(clock(after.now)) of \(clock(after.end)) (it was at \(clock(b.now)))" }
+        // Loose enough for a long film's bar, never so loose that a video
+        // that did not move counts as moved. It may also play on meanwhile.
+        let slack = min(max(4, b.end / Double(f.width) * 4), max(1, abs(target - b.now) / 2))
+        let off = after.now - target
+        if after.end == b.end, off >= -slack, off <= slack + 3 { return "✓ SEEN ON SCREEN: the video is now at \(clock(after.now)) of \(clock(after.end)) (it was at \(clock(b.now)))" }
         return "✗ NOT DONE: the video is at \(clock(after.now)), not \(clock(target))"
     }
 }
