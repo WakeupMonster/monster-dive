@@ -68,6 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        SystemSound.restoreAfterCrash()
         AppDelegate.shared = self
         Trace.log("app_start", ["version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev",
                                 "ax": AX.trusted, "screen": Screen.canCapture])
@@ -329,6 +330,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 case "!stop": c.stop()
                 case "!shots": DevShots.pill()
                 case "!snap": Task { await DevShots.snap() }
+                case "!models": Task { await Ears.bench(key: Keychain.read(Controller.keyAccount) ?? "") }
+                case _ where line.hasPrefix("!wav "): c.hear(wav: String(line.dropFirst(5)))
+                case "!audio":
+                    // dev: does echo cancellation start on these devices?
+                    let a = Audio()
+                    do { try a.start(); Trace.log("dev_audio", ["echo_cancel": a.echoCancelled]) } catch { Trace.log("dev_audio", ["error": "\(error)"]) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { a.stop() }
+                case _ where line.hasPrefix("!judge "):
+                    // dev: !judge sentence (after "Doom, open YouTube")
+                    let text = String(line.dropFirst(7))
+                    Task { _ = await Ears.isForDive(text, names: Controller.wakeWords, recent: ["Doom, YouTube pe chale jao"], lastReply: "Ho gaya Sir, YouTube khol diya.", key: Keychain.read(Controller.keyAccount) ?? "") }
                 case _ where line.hasPrefix("!tool "):
                     // dev: !tool NAME {json args}
                     let rest = line.dropFirst(6)

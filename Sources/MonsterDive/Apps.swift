@@ -172,7 +172,9 @@ enum Apps {
         } catch { return "error: \(error.localizedDescription)" }
     }
 
-    static func search(site: String, query: String, browser: String?) async -> String {
+    static func search(site: String, query: String, browser: String?, ownPage: String = "") async -> String {
+        // The user's own handle: their page, not a list of look-alikes.
+        if !ownPage.isEmpty { return await openURL(ownPage, browser: browser) + " (the user's own page)" }
         let key = site.lowercased().replacingOccurrences(of: ".com", with: "").replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
         let q = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&+=?#"))) ?? query
         let template = searchURLs[key] ?? "https://www.google.com/search?q=%@"

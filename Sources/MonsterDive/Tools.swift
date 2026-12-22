@@ -40,8 +40,14 @@ enum Tools {
          "description": "Fast power move: adds several grocery or shopping items to the cart in one call (search, pick the matching product, press Add, + for quantity, check). Never orders or pays. store: flipkart minutes, flipkart, amazon, amazon fresh, blinkit, zepto. items: list of {name, qty}. qty is the number of packets (max 5): '12 eggs' is name '12 eggs' with qty 1; '2 packet milk' is qty 2.",
          "parametersJsonSchema": obj(["store": str, "items": ["type": "array", "items": obj(["name": str, "qty": ["type": "integer"]], required: ["name"])]], required: ["items"])],
         ["name": "copy_links",
-         "description": "Fast power move: opens a page, waits for it, and copies the top N link addresses containing a filter to the clipboard. E.g. latest 3 reels: url https://www.instagram.com/<handle>/reels/, contains /reel/, count 3.",
+         "description": "Fast power move: opens a page, waits for it, and copies the top N link addresses containing a filter to the clipboard. Only when the user asked to copy links. For a profile's newest reels: url https://www.instagram.com/<handle>/reels/ with contains /reel/.",
          "parametersJsonSchema": obj(["url": str, "contains": str, "count": ["type": "integer"]], required: ["url"])],
+        ["name": "whatsapp_send",
+         "description": "Sends one WhatsApp message in WhatsApp Web: opens the person's chat by name, checks it is the right chat, types, sends, and checks it shows. Only when the user asked to send it. contact: the name as the user said it. also_called: another name for the same person, if the user gave one. text: the message; {clipboard} inserts the link or text copied last.",
+         "parametersJsonSchema": obj(["contact": str, "also_called": str, "text": str], required: ["contact", "text"])],
+        ["name": "whatsapp_delete",
+         "description": "Deletes one message the user sent on WhatsApp, for everyone: the last one they sent in that chat, or the last one containing some words. Only when the user asked to delete it. contact: whose chat (empty = the chat that is open). for_everyone defaults to true.",
+         "parametersJsonSchema": obj(["contact": str, "also_called": str, "containing": str, "for_everyone": ["type": "boolean"]], required: [])],
         ["name": "gmail_draft",
          "description": "Fast power move: opens Gmail, presses Compose and types to, subject and body like a person; Gmail saves it as a draft. Never sent. Write {clipboard} in the body to insert what copy_links just copied (use it when both run in the same turn).",
          "parametersJsonSchema": obj(["to": str, "subject": str, "body": str, "new_tab": ["type": "boolean"]], required: ["to", "body"])],
@@ -87,14 +93,14 @@ enum Tools {
     static var lastNavigation = Date.distantPast
 
     static func run(_ name: String, _ a: [String: Any]) async -> Result {
-        if ["open_app", "open_url", "search", "gmail_draft", "youtube_comment"].contains(name) { lastNavigation = Date() }
+        if ["open_app", "open_url", "search", "gmail_draft", "youtube_comment", "whatsapp_send", "whatsapp_delete"].contains(name) { lastNavigation = Date() }
         func s(_ k: String) -> String { (a[k] as? String) ?? (a[k].map { "\($0)" } ?? "") }
         func b(_ k: String) -> Bool { (a[k] as? Bool) ?? false }
         func n(_ k: String) -> Double? { (a[k] as? Double) ?? (a[k] as? Int).map(Double.init) }
         // An open tab on the site is reused unless the user asked for a new one.
         Apps.wantNewTab = b("new_tab")
         defer { Apps.wantNewTab = false }
-        let needsAX: Set<String> = ["click", "click_at", "type_text", "press_keys", "scroll", "look", "add_to_cart", "copy_links", "read_page", "youtube_comment", "gmail_draft", "window", "arrange_windows", "show_on_screen"]
+        let needsAX: Set<String> = ["click", "click_at", "type_text", "press_keys", "scroll", "look", "add_to_cart", "copy_links", "read_page", "youtube_comment", "gmail_draft", "whatsapp_send", "whatsapp_delete", "window", "arrange_windows", "show_on_screen"]
         if needsAX.contains(name) && !AX.trusted {
             return Result(text: "error: Monster Dive needs Accessibility permission (System Settings > Privacy & Security > Accessibility). Tell the user.")
         }
@@ -104,7 +110,7 @@ enum Tools {
         case "open_url":
             return Result(text: await Apps.openURL(s("url"), browser: s("browser")))
         case "search":
-            return Result(text: await Apps.search(site: s("site"), query: s("query"), browser: s("browser")))
+            return Result(text: await Apps.search(site: s("site"), query: s("query"), browser: s("browser"), ownPage: s("own_page")))
         case "look":
             return await look(picture: b("picture"))
         case "stop_listening":
@@ -154,6 +160,11 @@ enum Tools {
             return Result(text: SystemTools.act(s("action").lowercased(), value: n("value").map { Int($0) }))
         case "youtube_comment":
             return Result(text: await Macros.youtubeComment(channel: s("channel"), index: Int(n("index") ?? 1), text: s("text")))
+        case "whatsapp_send":
+            return Result(text: await WhatsApp.send(to: [s("contact"), s("also_called")], text: s("text"), dry: b("dry")))
+        case "whatsapp_delete":
+            return Result(text: await WhatsApp.deleteLast(in: [s("contact"), s("also_called")], containing: s("containing"),
+                                                          everyone: (a["for_everyone"] as? Bool) ?? true, dry: b("dry")))
         case "gmail_draft":
             return Result(text: await Macros.gmailDraft(to: s("to"), subject: s("subject"), body: s("body")))
         case "read_page":

@@ -20,41 +20,69 @@ final class Audio {
     private var lastPlayedAt = Date.distantPast
     var speaking: Bool { scheduled > 0 || Date().timeIntervalSince(lastPlayedAt) < 0.3 }
 
-    /// Echo cancellation failed once on these devices: don't try again
-    /// until the app restarts (each failed try costs about 0.35 s).
-    private static var voiceProcessingFails: Bool {
-        get { UserDefaults.standard.bool(forKey: "voiceProcessingFails") }
-        set { UserDefaults.standard.set(newValue, forKey: "voiceProcessingFails") }
+    /// Ways to join Dive's voice to the speakers with echo cancellation on;
+    /// which one macOS accepts depends on the microphone and speakers. The
+    /// one that worked last is tried first. When all fail, they are not tried
+    /// again until the app restarts or the devices change (it used to be
+    /// remembered for ever, so every video playing went into the request).
+    enum Wiring: Int, CaseIterable { case asMic, micRateMono, micRateStereo, plain }
+    private static var failedOn: String?
+    private static let wiringKey = "voiceProcessingWiring"
+
+    private static func devices() -> String {
+        [AVCaptureDevice.default(for: .audio)?.uniqueID ?? "", SystemSound.outputName()].joined(separator: "|")
     }
 
     func start() throws {
         guard !running else { return }
-        if Audio.voiceProcessingFails { try startEngine(voiceProcessing: false); return }
-        do {
-            try startEngine(voiceProcessing: true)
-        } catch {
-            Audio.voiceProcessingFails = true
-            // Some microphone/speaker pairs (Bluetooth, aggregate or USB
-            // devices) refuse voice processing: error -10875.
-            Trace.log("audio_vp_failed", ["error": "\(error)"])
-            teardown()
-            try startEngine(voiceProcessing: false)
+        let now = Audio.devices()
+        if Audio.failedOn != now {
+            let last = Wiring(rawValue: UserDefaults.standard.integer(forKey: Audio.wiringKey)) ?? .asMic
+            for w in [last] + Wiring.allCases.filter({ $0 != last }) {
+                do {
+                    try startEngine(voiceProcessing: true, wiring: w)
+                    UserDefaults.standard.set(w.rawValue, forKey: Audio.wiringKey)
+                    return
+                } catch {
+                    Trace.log("audio_vp_failed", ["wiring": "\(w)", "error": "\(error)"])
+                    teardown()
+                }
+            }
+            Audio.failedOn = now
         }
+        try startEngine(voiceProcessing: false)
     }
 
     /// Always a fresh engine: a failed start must not leave a tap or node behind.
-    private func startEngine(voiceProcessing: Bool) throws {
+    private func startEngine(voiceProcessing: Bool, wiring: Wiring = .plain) throws {
         engine = AVAudioEngine()
         player = AVAudioPlayerNode()
         let input = engine.inputNode
-        if voiceProcessing { try input.setVoiceProcessingEnabled(true) }
+        if voiceProcessing {
+            try input.setVoiceProcessingEnabled(true)
+            // Other sound on the Mac is turned down only a little while listening.
+            input.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: true, duckingLevel: .min)
+        }
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: outFormat)
         let inFormat = input.outputFormat(forBus: 0)
+        if voiceProcessing {
+            let rate = inFormat.sampleRate > 0 ? inFormat.sampleRate : 48_000
+            switch wiring {
+            // Echo cancellation needs the same format on both sides
+            // ("client-side input and output formats do not match", -10875).
+            case .asMic: engine.connect(engine.mainMixerNode, to: engine.outputNode, format: inFormat.sampleRate > 0 && inFormat.channelCount > 0 ? inFormat : nil)
+            case .micRateMono: engine.connect(engine.mainMixerNode, to: engine.outputNode, format: AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1))
+            case .micRateStereo: engine.connect(engine.mainMixerNode, to: engine.outputNode, format: AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2))
+            case .plain: break
+            }
+        }
         guard inFormat.sampleRate > 0, inFormat.channelCount > 0 else {
             throw NSError(domain: "MonsterDive", code: 1, userInfo: [NSLocalizedDescriptionKey: "No microphone input found"])
         }
         converter = AVAudioConverter(from: inFormat, to: micFormat)
+        // Echo cancellation can add channels; the clean voice is the first.
+        if inFormat.channelCount > 1 { converter?.channelMap = [0] }
         input.installTap(onBus: 0, bufferSize: 1024, format: inFormat) { [weak self] buf, _ in
             self?.convert(buf)
         }
@@ -64,7 +92,7 @@ final class Audio {
         running = true
         echoCancelled = voiceProcessing
         Trace.log("audio_start", ["in_rate": inFormat.sampleRate, "in_channels": inFormat.channelCount,
-                                  "echo_cancel": voiceProcessing])
+                                  "echo_cancel": voiceProcessing, "wiring": voiceProcessing ? "\(wiring)" : "none"])
     }
 
     private func teardown() {

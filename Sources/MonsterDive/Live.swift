@@ -33,7 +33,8 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
 
     static var instructions: String { """
     You are Dive, a voice assistant that controls the user's Mac. The user speaks Hindi, English or Hinglish. Speed and few steps matter most. Act at once with tools; do not talk first.
-    - SPEED FIRST: use the power moves whenever they fit, they do a whole job in one call: add_to_cart (groceries/shopping, all items at once), copy_links (latest reels/videos/links), gmail_draft (email drafts), read_page (flights, prices, any page text). For a long request with several jobs, send all the power moves in ONE turn, in the user's order; they run back to back. Speak once at the end with a short summary of each job's result.
+    - THE REQUEST: do only what the user just asked, nothing else. Tool results carry "request_now", the user's own latest words: before every step check that the step serves those words, and stop when they are done. The sites, names and jobs written in these instructions are examples of how tools work, never tasks. Never copy links, write an email, open a site or play music that request_now did not ask for. If you lost track, ask the user in one short sentence.
+    - SPEED FIRST: use the power moves whenever they fit, they do a whole job in one call: add_to_cart (groceries/shopping, all items at once), copy_links (links from a page), whatsapp_send and whatsapp_delete (WhatsApp messages), gmail_draft (email drafts), read_page (flights, prices, any page text). For a long request with several jobs, send all the power moves in ONE turn, in the user's order; they run back to back. Speak once at the end with a short summary of each job's result.
     - Site searches ("YouTube pe X search karo"): one search call. Websites: open_url. Both reuse a tab that is already open on that site (the user's Gmail or YouTube tab) and only open a new tab when none is open. Never press cmd+t yourself. Set new_tab true only when the user clearly says "new tab" / "naya tab".
     - Apps: open_app. Then click things by visible name; call look only when you don't know what is on screen, then click by #number.
     - Spoken names are exact text: "rajat dot ships" is "rajat.ships". Keep handles, emails and URLs exact.
@@ -51,7 +52,8 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     - You may send several calls in one turn; they run in that order and you get all results together.
     - After opening a new page or app, look before clicking on it.
     - "Pehla video" / "first video" means the first video result (a title with a duration or views), not a channel, ad or Shorts shelf.
-    - Ask only before sending a message, posting, buying, paying or deleting. Otherwise just do it.
+    - When the user tells you to send a message to a named person, or to delete a message, that is the permission: do it once with whatsapp_send / whatsapp_delete. Ask first only when the person or the text is unclear, and before posting, buying, paying or deleting anything else.
+    - WhatsApp: only whatsapp_send and whatsapp_delete, never by clicking around. Use the contact's name as the user says it; if they give two names, put the other in also_called. "That message" / "wo message" is the last one the user sent: leave containing empty. If the result says NOT DONE, say so; do not try with clicks.
     - On an error, try one other way (look, then click by number), then tell the user.
     - Several tasks in one request: do them all, then speak ONCE at the very end with every result. One task at a time: answer after each one.
     - \(Controller.myAccounts.isEmpty ? "" : "The user's own accounts (\"my channel\", \"my reels\"; match them even if the name sounds a little off): " + Controller.myAccounts)
@@ -64,7 +66,8 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     - Speak once per request: one short sentence after the last action (or one short summary for several tasks). Never repeat yourself.
     - SHOWING (show_on_screen): when the user asks where something is, to show / point / highlight / circle / underline / mark something, or how to do something ("kaise karu", "dikhao", "kahan hai"), draw it with show_on_screen instead of clicking: circle a button, highlight text, arrow + note to explain, numbered steps for a how-to, spotlight to focus. Look first if you don't know the names. Say one short line while the marks are on screen. Only click when the user asks you to do it. "Hata do" / "clear" → show_on_screen clear true.
     - If the user says \(Controller.stopWords): give a short goodbye and call stop_listening.
-    - People near the user may talk among themselves. Act only on speech meant for you\(Controller.wakeOn ? " (it names you: " + Controller.wakeWords.joined(separator: " / ") + ")" : ""). Anything else: say nothing at all, call no tools, keep listening. A tool result "not run: not for you" means exactly that: stay silent.
+    - People near the user may talk among themselves. Act only on speech meant for you. Your names: \(Controller.wakeWords.joined(separator: " / ")). In hands-free the user gives one step after another without your name ("ab ye search karo", "is video ko kholo", "like karo"): do each step as it comes, then listen for the next. Talk between people, a phone call or a video's sound is not for you: say nothing at all, call no tools, keep listening. A tool result "not run: not for you" means exactly that: stay silent.
+    - "Is video ko kholo / like karo": look first, then act on the video on screen.
     """ }
 
     private var session: URLSession!
@@ -119,10 +122,24 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     /// any reply is muted. Set by the controller.
     var gateOn = false
     var wakeWords: [String] = []
-    /// The current request named Dive (or came typed or by push-to-talk).
-    private var addressed = true
-    /// Right after Dive answered, a short reply needs no name ("haan").
-    private var awakeUntil = Date.distantPast
+    /// Who the current sentence was for. In hands-free a sentence without
+    /// Dive's name is `unjudged` until Ears has read it.
+    private enum Ear { case yes, unjudged, no }
+    private var ear: Ear = .yes
+    private var addressed: Bool { ear == .yes }
+    /// After Dive was called by name, the next steps need no name for this long.
+    private var engagedUntil = Date.distantPast
+    static let engagedFor: TimeInterval = 120
+    func engage() { engagedUntil = Date().addingTimeInterval(Live.engagedFor) }
+    /// The sentence being heard, whole (heardText is only for the display).
+    private var utterance = "", utteranceOpen = false, noted = false
+    private var lastReply = ""
+    private var judging = false, judgeRound = 0
+    private var heldCalls: [[String: Any]] = [], heldAudio: [Data] = [], heldSaid = ""
+    /// What the user asked, newest last. Goes back to the model with every
+    /// tool result: Gemini trims old parts of a long talk, and trimmed away
+    /// the very request it was working on (it then did an old example).
+    private var requests: [String] = []
     /// Tools of an accepted request are still running: chatter must not
     /// cancel the rest of the job.
     private var taskOpen = false
@@ -136,12 +153,14 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
         "dive": ["dive", "डाइव", "डाईव", "दाइव"],
         "iron": ["iron", "आयरन"],
         "jarvis": ["jarvis", "जार्विस", "जारविस"],
+        // how "doom" is often written down
+        "room": ["room", "रूम"],
         "bit": ["bit", "बिट"],
     ]
 
     static func names(_ text: String, words: [String]) -> Bool {
         let t = " " + text.lowercased().map { $0.isLetter || $0.isNumber || ($0.unicodeScalars.first.map { (0x0900...0x097F).contains($0.value) } ?? false) ? $0 : " " }.map(String.init).joined() + " "
-        for w in words {
+        for w in words + (words.contains { $0.contains("doom") } ? ["hey room", "doctor room"] : []) {
             // every word of the phrase must be there ("doctor doom")
             let parts = w.split(separator: " ").map(String.init)
             let ok = parts.allSatisfy { p in
@@ -154,12 +173,114 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
         return false
     }
 
-    private func heardChunk(newUtterance: Bool) {
-        guard gateOn else { addressed = true; return }
-        if newUtterance && !taskOpen { addressed = Date() < awakeUntil }
-        if !addressed && Live.names(heardText, words: wakeWords) {
-            addressed = true
-            Trace.log("wake_word", ["text": heardText])
+    /// The talk key went down: whatever comes next is a new sentence.
+    func beginUtterance() {
+        session.delegateQueue.addOperation { self.utteranceOpen = false }
+    }
+
+    private func heardChunk(_ text: String) {
+        let gap = lastHeardAt.map { Trace.now - $0 > 2500 } ?? true
+        let fresh = !utteranceOpen || gap
+        if fresh {
+            utteranceOpen = true
+            utterance = ""
+            noted = false
+            dropHeld()
+            ear = gateOn ? .unjudged : .yes
+        }
+        utterance += text
+        if !gateOn { ear = .yes }
+        if ear != .yes, Live.names(utterance, words: wakeWords) {
+            Trace.log("wake_word", ["text": utterance])
+            accept()
+        } else if ear == .yes { note() }
+    }
+
+    /// The sentence is for Dive: remember it, let held work through.
+    private func accept() {
+        ear = .yes
+        engage()
+        note()
+        release()
+    }
+
+    private func note() {
+        let t = Handles.fix(utterance.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !t.isEmpty else { return }
+        if noted, !requests.isEmpty { requests[requests.count - 1] = t } else { requests.append(t); noted = true }
+        if requests.count > 4 { requests.removeFirst(requests.count - 4) }
+        doneSinceUser = []
+    }
+
+    private func dropHeld() {
+        judgeRound += 1
+        judging = false
+        heldAudio = []; heldSaid = ""
+        let c = heldCalls
+        heldCalls = []
+        if !c.isEmpty { refuse(c, "not run: the user kept talking. Listen to the new sentence.") }
+    }
+
+    private func release() {
+        judgeRound += 1
+        judging = false
+        mayspeak = true; mayspeakText = true
+        let audio = heldAudio, said = heldSaid, calls = heldCalls
+        heldAudio = []; heldSaid = ""; heldCalls = []
+        for a in audio { DispatchQueue.main.async { self.onAudio?(a) } }
+        if !said.isEmpty { DispatchQueue.main.async { self.onSaid?(said) } }
+        if !calls.isEmpty { take(calls) }
+    }
+
+    private func refuse(_ calls: [[String: Any]], _ why: String) {
+        send(["toolResponse": ["functionResponses": calls.map { c -> [String: Any] in
+            ["id": c["id"] as? String ?? "", "name": c["name"] as? String ?? "", "response": ["result": why]]
+        }]])
+    }
+
+    /// Asks Ears about the current sentence, once.
+    private func judge() {
+        guard !judging else { return }
+        judging = true
+        let round = judgeRound, text = utterance
+        let names = wakeWords, recent = requests, reply = lastReply, k = key
+        Task {
+            let mine = text.isEmpty ? false : await Ears.isForDive(text, names: names, recent: recent, lastReply: reply, key: k)
+            self.session.delegateQueue.addOperation {
+                guard round == self.judgeRound, self.ear == .unjudged else { return }
+                if mine { self.accept(); return }
+                self.judging = false
+                let calls = self.heldCalls
+                self.heldCalls = []; self.heldAudio = []; self.heldSaid = ""
+                Trace.log("not_for_me", ["heard": text, "calls": calls.map { $0["name"] as? String ?? "" }])
+                if self.taskOpen {
+                    // Somebody talked while a job was running: carry on with it.
+                    self.ear = .yes
+                    if !calls.isEmpty { self.refuse(calls, "not run: the speech you just heard was not for you. Continue only with the user's request: \"\(self.requests.last ?? "")\"") }
+                } else {
+                    self.ear = .no
+                    if !calls.isEmpty { self.refuse(calls, Live.notForYou) }
+                }
+            }
+        }
+    }
+    static let notForYou = "not run: not for you. The user was talking to someone else. Stay silent."
+
+    /// Runs calls that are for Dive (collected into one batch).
+    private func take(_ calls: [[String: Any]]) {
+        taskOpen = true
+        turnHadCalls = true
+        mayspeak = true
+        mayspeakText = true
+        DispatchQueue.main.async {
+            // Calls of one model turn arrive one message at a time. Collect
+            // them and answer once when the turn ends: every answer makes the
+            // model re-read the whole conversation (the main cost) and talk.
+            self.pendingCalls.append(contentsOf: calls)
+            self.flushTimer?.cancel()
+            let timer = DispatchWorkItem { [weak self] in self?.flushCalls() }
+            self.flushTimer = timer
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: timer)
         }
     }
 
@@ -209,7 +330,9 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
             "realtimeInputConfig": ["automaticActivityDetection": ["silenceDurationMs": 450]],
             // Long tasks re-read the whole conversation on every step (534k
             // tokens for one cart): compress the old part early.
-            "contextWindowCompression": ["triggerTokens": 24000, "slidingWindow": ["targetTokens": 10000]],
+            // The target must stay well above the instructions and tools
+            // (about 11,500 tokens): at 10,000 nothing else survived.
+            "contextWindowCompression": ["triggerTokens": 42000, "slidingWindow": ["targetTokens": 26000]],
             "tools": [["functionDeclarations": Tools.declarations]],
         ]
         setup["sessionResumption"] = resumeHandle.map { ["handle": $0] } ?? [:]
@@ -231,7 +354,7 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     /// Push-to-talk released: the user finished speaking.
     func endAudio() {
         guard state == .ready else { return }
-        addressed = true   // push-to-talk: holding the key is talking to Dive
+        ear = .yes   // push-to-talk: holding the key is talking to Dive
         send(["realtimeInput": ["audioStreamEnd": true]])
         Trace.log("audio_end_sent")
     }
@@ -241,8 +364,10 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
         guard state == .ready else { return }
         mayspeak = true
         mayspeakText = true
-        addressed = true
-        doneSinceUser = []
+        ear = .yes
+        utterance = text; utteranceOpen = false; noted = false
+        note()
+        engage()
         Trace.log("typed", ["text": text])
         lastHeardAt = Trace.now
         turnFirstOutput = false
@@ -308,8 +433,7 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
                 let fresh = heardText.isEmpty
                 if fresh { turnFirstOutput = false }
                 heardText += text
-                heardChunk(newUtterance: fresh)
-                if addressed { doneSinceUser = [] }
+                heardChunk(text)
                 mayspeak = addressed
                 mayspeakText = addressed
                 lastHeardAt = Trace.now
@@ -324,7 +448,9 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
                     if let inline = p["inlineData"] as? [String: Any], let b64 = inline["data"] as? String,
                        let pcm = Data(base64Encoded: b64) {
                         turnHadAudio = true
-                        if mayspeak && !(stopping && saidOnce) {
+                        if ear == .unjudged {
+                            if taskOpen || Date() < engagedUntil { heldAudio.append(pcm); judge() }
+                        } else if mayspeak && !(stopping && saidOnce) {
                             firstOutput("voice")
                             DispatchQueue.main.async { self.onAudio?(pcm) }
                         }
@@ -333,19 +459,22 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
             }
             if let t = content["outputTranscription"] as? [String: Any], let text = t["text"] as? String, !text.isEmpty {
                 saidText += text
-                if mayspeakText { DispatchQueue.main.async { self.onSaid?(text) } }
+                if ear == .unjudged { heldSaid += text }
+                else if mayspeakText { DispatchQueue.main.async { self.onSaid?(text) } }
             }
             if content["turnComplete"] as? Bool == true {
-                if !pendingCalls.isEmpty { DispatchQueue.main.async { self.flushCalls() } }
+                DispatchQueue.main.async { self.flushCalls() }
+                utteranceOpen = false
                 if !heardText.isEmpty { Trace.log(addressed ? "heard" : "heard_not_for_me", ["text": heardText]) }
                 // The model's last turn of a job (it spoke, no more tools):
                 // the job is over; a short reply right after needs no name.
-                if !turnHadCalls && pendingCalls.isEmpty {
-                    if taskOpen || addressed { awakeUntil = Date().addingTimeInterval(8) }
+                if !turnHadCalls && heldCalls.isEmpty && ear == .yes {
+                    if gateOn { engage() }
                     taskOpen = false
                 }
                 turnHadCalls = false
                 if !saidText.isEmpty { Trace.log(mayspeakText ? "said" : "said_muted", ["text": saidText]) }
+                if mayspeakText, !saidText.isEmpty { lastReply = saidText }
                 // One spoken answer per request. Each tool result made the
                 // model talk again ("YouTube khol diya" four times), so after
                 // a spoken turn the next ones stay silent until the user
@@ -360,32 +489,24 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
             }
         }
         if let call = e["toolCall"] as? [String: Any], let calls = call["functionCalls"] as? [[String: Any]] {
-            if gateOn && !addressed && !taskOpen {
-                // Not for Dive: refuse every call, say nothing.
-                Trace.log("not_for_me", ["heard": heardText, "calls": calls.map { $0["name"] as? String ?? "" }])
+            if ear != .yes {
+                if ear == .unjudged, taskOpen || Date() < engagedUntil {
+                    // No name in it, but Dive is in the middle of helping:
+                    // hold the calls until Ears has decided.
+                    turnHadCalls = true
+                    heldCalls.append(contentsOf: calls)
+                    judge()
+                    return
+                }
+                Trace.log("not_for_me", ["heard": utterance, "calls": calls.map { $0["name"] as? String ?? "" }])
                 if !heardText.isEmpty { Trace.log("heard_not_for_me", ["text": heardText]); heardText = "" }
                 mayspeak = false; mayspeakText = false
-                let refused = calls.map { c -> [String: Any] in
-                    ["id": c["id"] as? String ?? "", "name": c["name"] as? String ?? "",
-                     "response": ["result": "not run: not for you. The user was talking to someone else (they did not say your name). Stay silent."]]
-                }
-                send(["toolResponse": ["functionResponses": refused]])
+                refuse(calls, Live.notForYou)
                 return
             }
             firstOutput("tool")
             if !heardText.isEmpty { Trace.log("heard", ["text": heardText]); heardText = "" }
-            taskOpen = true
-            turnHadCalls = true
-            mayspeak = true
-            mayspeakText = true
-            // Calls of one model turn arrive one message at a time. Collect
-            // them and answer once when the turn ends: every answer makes the
-            // model re-read the whole conversation (the main cost) and talk.
-            pendingCalls.append(contentsOf: calls)
-            flushTimer?.cancel()
-            let timer = DispatchWorkItem { [weak self] in self?.flushCalls() }
-            flushTimer = timer
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: timer)
+            take(calls)
         }
         if let cancel = e["toolCallCancellation"] { Trace.log("tool_cancelled", ["ids": "\(cancel)"]) }
     }
@@ -425,7 +546,7 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
         for (index, c) in calls.enumerated() {
             let name = c["name"] as? String ?? ""
             if name == "look", let last = lastLook, index != last { continue }
-            let args = c["args"] as? [String: Any] ?? [:]
+            let args = Handles.fix(call: name, c["args"] as? [String: Any] ?? [:])
             let id = c["id"] as? String ?? ""
             Trace.log("tool_call", ["name": name, "args": args])
             if name == "stop_listening" { stopping = true }
@@ -447,6 +568,11 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
                 responses.append(["id": id, "name": name, "response": ["result": "skipped: this exact action already ran for this request. It is done; do not send it again."]])
                 continue
             }
+            if let why = Live.notAsked(name, requests) {
+                Trace.log("tool_not_asked", ["name": name, "args": args, "requests": requests])
+                responses.append(["id": id, "name": name, "response": ["result": why]])
+                continue
+            }
             batchSigs.insert(sig)
             DispatchQueue.main.async { self.onTool?(name, args) }
             let started = Trace.now
@@ -460,7 +586,31 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
             }
             responses.append(resp)
         }
+        if var last = responses.popLast() {
+            var r = last["response"] as? [String: Any] ?? [:]
+            r["request_now"] = requests.last ?? ""
+            if requests.count > 1 { r["asked_before"] = Array(requests.dropLast()) }
+            last["response"] = r
+            responses.append(last)
+        }
         send(["toolResponse": ["functionResponses": responses]])
+    }
+
+    /// Jobs that write to people run only when the user's own words asked
+    /// for that kind of job (once it wrote an email while asked to delete a
+    /// WhatsApp message).
+    static let mustAsk: [String: [String]] = [
+        "gmail_draft": ["mail", "draft", "मेल", "ड्राफ्ट"],
+        "youtube_comment": ["comment", "कमेंट", "कॉमेंट", "कमेन्ट"],
+        "whatsapp_delete": ["delete", "remove", "unsend", "hata", "mita", "डिलीट", "हटा", "मिटा", "रिमूव"],
+        "whatsapp_send": ["send", "sent", "whatsapp", "message", "msg", "text", "reply", "bhej", "bol", "likh", "batao", "bata do", "share",
+                          "भेज", "सेंड", "मैसेज", "मेसेज", "व्हाट्स", "वॉट्स", "बोल", "लिख", "बता", "शेयर", "रिप्लाई"],
+    ]
+    static func notAsked(_ name: String, _ requests: [String]) -> String? {
+        guard let words = mustAsk[name], !requests.isEmpty else { return nil }
+        let said = requests.suffix(name == "whatsapp_delete" ? 2 : 3).joined(separator: " ").lowercased()
+        if words.contains(where: said.contains) { return nil }
+        return "not run: the user did not ask for this. Do only request_now."
     }
 
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask,

@@ -22,7 +22,10 @@ final class Controller: ObservableObject {
     private var live: Live?
     private var idleTimer: Timer?
     @Published var mode: Mode = .pushToTalk {
-        didSet { live?.gateOn = mode == .handsFree && Self.wakeOn }
+        didSet { 
+            live?.gateOn = mode == .handsFree && Self.wakeOn
+            if mode == .handsFree { live?.engage() }
+        }
     }
     /// Microphone audio goes to Gemini only while this is on: while ⌥Space
     /// is held, or all the time in hands-free mode. Read on the audio thread.
@@ -48,7 +51,7 @@ final class Controller: ObservableObject {
     }
     static let tapKey = "tapHandsFree", idleKey = "idleClose"
     /// Wake word: in hands-free, Dive acts only on speech that names it.
-    nonisolated static let wakeOnKey = "wakeOn", wakeWordsKey = "wakeWords", defaultWakeWords = "doom, doctor doom, dive"
+    nonisolated static let wakeOnKey = "wakeOn", wakeWordsKey = "wakeWords", defaultWakeWords = "doom, doctor doom, dive, jarvis"
     nonisolated static var wakeOn: Bool { UserDefaults.standard.object(forKey: wakeOnKey) as? Bool ?? true }
     nonisolated static var wakeWords: [String] {
         let w = UserDefaults.standard.string(forKey: wakeWordsKey)?.trimmingCharacters(in: .whitespaces) ?? ""
@@ -56,6 +59,23 @@ final class Controller: ObservableObject {
     }
     /// Started from the dev inbox (my test runs), counted apart in Usage.
     var isTest = false
+    /// Dev: a recorded sentence instead of the microphone, answers unheard.
+    private var silentTest = false
+    func hear(wav path: String) {
+        if !on { silentTest = true; isTest = true; mode = .handsFree; micOpen = false; start() }
+        guard silentTest, let d = FileManager.default.contents(atPath: path), d.count > 4096 else { return }
+        Task {
+            for _ in 0..<60 where live?.state != .ready { try? await Task.sleep(nanoseconds: 100_000_000) }
+            // 16 kHz PCM16 after the WAV header, then a second of silence, in real time.
+            let pcm = d.dropFirst(4096) + Data(count: 48_000)
+            var i = pcm.startIndex
+            while i < pcm.endIndex {
+                let e = min(i + 1280, pcm.endIndex)
+                live?.sendAudio(Data(pcm[i..<e])); i = e
+                try? await Task.sleep(nanoseconds: 38_000_000)
+            }
+        }
+    }
     private var turnTools: [String] = []
     private var turnText = ""
     private var turnStartTokens = 0
@@ -78,6 +98,8 @@ final class Controller: ObservableObject {
         startedByPress = !on
         if !on { mode = .pushToTalk; start() }
         micOpen = true
+        live?.beginUtterance()
+        SystemSound.hush(true)
         if phase != .connecting { phase = .listening }
         Trace.log("ptt_down", ["mode": mode.rawValue, "new_session": startedByPress])
     }
@@ -87,6 +109,7 @@ final class Controller: ObservableObject {
     func hotUp(at time: Date = Date()) {
         guard isDown else { return }
         isDown = false
+        SystemSound.hush(false)
         // Measured from when the keys really moved: starting the audio can
         // hold the main thread, and a quick tap must never read as a hold.
         let held = time.timeIntervalSince(downAt)
@@ -127,6 +150,7 @@ final class Controller: ObservableObject {
         live = l
         l.wakeWords = Self.wakeWords
         l.gateOn = mode == .handsFree && Self.wakeOn
+        if mode == .handsFree { l.engage() }
         l.onState = { [weak self] s in
             guard let self else { return }
             switch s {
@@ -137,7 +161,7 @@ final class Controller: ObservableObject {
         }
         l.onAudio = { [weak self] pcm in
             guard let self else { return }
-            self.audio.play(pcm)
+            if !self.silentTest { self.audio.play(pcm) }
             if self.phase != .working { self.phase = .speaking }
         }
         l.onInterrupted = { [weak self] in self?.audio.interrupt() }
@@ -190,7 +214,7 @@ final class Controller: ObservableObject {
             l?.sendAudio(pcm)
         }
         audio.onLevel = { [weak self] v in DispatchQueue.main.async { self?.level = v } }
-        do { try audio.start() } catch {
+        do { if !silentTest { try audio.start() } } catch {
             show(problem: "Microphone unavailable: \(error.localizedDescription)")
             return
         }
@@ -218,6 +242,7 @@ final class Controller: ObservableObject {
             objectWillChange.send()
         }
         micOpen = false
+        SystemSound.hush(false)
         stopAfterTurn = false
         if let t = live?.tokens, !t.isEmpty { Trace.log("session_total_tokens", t) }
         audio.stop()
@@ -227,6 +252,7 @@ final class Controller: ObservableObject {
         phase = .off
         level = 0
         isTest = false
+        silentTest = false
         turnStartTokens = 0; turnTools = []; turnText = ""
     }
 
@@ -275,6 +301,8 @@ final class Controller: ObservableObject {
         case "scroll": return "Scrolling \(s("direction"))"
         case "add_to_cart": return "Adding \(((a["items"] as? [Any])?.count ?? 0)) items to the cart"
         case "copy_links": return "Copying links"
+        case "whatsapp_send": return "WhatsApp to \(s("contact"))"
+        case "whatsapp_delete": return "Deleting the message"
         case "gmail_draft": return "Writing a Gmail draft"
         case "read_page": return "Reading the page"
         case "window": return "Arranging the window"

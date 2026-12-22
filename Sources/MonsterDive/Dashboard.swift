@@ -371,6 +371,7 @@ private struct TalkingPage: View {
     @AppStorage(Controller.stopWordsKey) private var stopWords = Controller.defaultStopWords
     @AppStorage(Controller.idleKey) private var idle = 45
     @AppStorage(Controller.wakeOnKey) private var wakeOn = true
+    @AppStorage(SystemSound.onKey) private var hush = true
     @AppStorage(Controller.wakeWordsKey) private var wakeWords = Controller.defaultWakeWords
 
     var body: some View {
@@ -388,13 +389,20 @@ private struct TalkingPage: View {
             }
         }
         Card("Wake word") {
-            LabeledRow("In hands-free, act only when I say its name") {
+            LabeledRow("In hands-free, act only on what I say to it") {
                 Toggle("", isOn: $wakeOn).labelsHidden().toggleStyle(.switch)
             }
             TextField(Controller.defaultWakeWords, text: $wakeWords).textFieldStyle(.roundedBorder).disabled(!wakeOn)
-            Text("Talk with your team while Dive listens: it does nothing until it hears one of these names (comma separated), e.g. \"Doom, YouTube kholo\". Right after it answers you have 8 seconds to reply without the name. Hold the talk key and it always listens to you. Takes effect from the next session.")
+            Text("Say one of these names (comma separated) to start: \"Doom, YouTube kholo\". Then give the next steps without the name: \"ab ye search karo\", \"is video ko kholo\", \"like karo\". Dive checks each sentence and ignores talk with other people and the sound of videos. After 2 minutes without a step, say the name again. Takes effect from the next session.")
                 .font(.caption).foregroundStyle(DashboardView.dim).fixedSize(horizontal: false, vertical: true)
             Button("Reset to default") { wakeWords = Controller.defaultWakeWords }.buttonStyle(.link)
+        }
+        Card("Background sound") {
+            LabeledRow("Mute the Mac while I hold the talk key") {
+                Toggle("", isOn: $hush).labelsHidden().toggleStyle(.switch)
+            }
+            Text("A video or song that is playing goes silent while you hold the key, so its words never get into your request. The sound comes back when you let go.")
+                .font(.caption).foregroundStyle(DashboardView.dim).fixedSize(horizontal: false, vertical: true)
         }
         Card("Stop words") {
             TextField(Controller.defaultStopWords, text: $stopWords).textFieldStyle(.roundedBorder)
