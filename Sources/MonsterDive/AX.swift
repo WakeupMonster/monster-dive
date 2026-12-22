@@ -159,7 +159,11 @@ enum AX {
         return found.first { let t = string($0, kAXTitleAttribute); return !t.isEmpty && wt.hasPrefix(t) }
     }
 
-    static func items(limit: Int = 400, budget: TimeInterval = 1.0) -> [Item] {
+    /// The last read went through the whole window (not cut by time or size).
+    nonisolated(unsafe) static var readAll = false
+
+    static func items(limit: Int = 400, budget: TimeInterval = 1.0, cap: Int = 160) -> [Item] {
+        readAll = false
         guard let app = frontApp() else { return [] }
         let root = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(root, 0.25)
@@ -202,6 +206,7 @@ enum AX {
                 queue.append(contentsOf: kids.map { ($0, nowInPage) })
             }
         }
+        readAll = queue.isEmpty
         // Plain text that only repeats a nearby link's name adds nothing.
         // Reading order: top to bottom, then left to right.
         page.sort { a, b in
@@ -210,7 +215,7 @@ enum AX {
         }
         let linkNames = Set(page.filter { $0.role != "AXStaticText" }.map { norm($0.label) })
         page = page.filter { $0.role != "AXStaticText" || !linkNames.contains(norm($0.label)) }
-        return Array((page + chrome.prefix(page.isEmpty ? 60 : 10)).prefix(160))
+        return Array((page + chrome.prefix(page.isEmpty ? 60 : 10)).prefix(cap))
     }
 
     /// Addresses of the links on the visible page, in reading order.

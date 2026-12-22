@@ -7,6 +7,14 @@ enum WhatsApp {
     static func read(_ budget: Double = 1.2) async -> [Item] {
         await MainActorHop.run { AX.items(limit: 600, budget: budget) }.filter(\.inPage)
     }
+    /// The whole chat, or nil when it could not be read completely.
+    static func readWhole() async -> [Item]? {
+        for _ in 0..<4 {
+            let r = await MainActorHop.run { (AX.items(limit: 3000, budget: 4, cap: 3000), AX.readAll) }
+            if r.1 { return r.0.filter(\.inPage) }
+        }
+        return nil
+    }
     static func tokens(_ s: String) -> [String] { AX.norm(s).split(separator: " ").map(String.init) }
 
     /// "Type a message to Smoll 🙋🏻‍♀️🌻": the box says whose chat is open.
@@ -77,7 +85,11 @@ enum WhatsApp {
             }
             await MainActorHop.run { AX.show(pick.0.center, pick.1); Input.click(pick.0.center) }
             let now = await wait(4) { same(openName($0), name) }
-            if same(openName(now), name) { return (openName(now), nil) }
+            if same(openName(now), name) {
+                // Leave the chat list as it was, without the search.
+                if let x = now.first(where: { $0.role == "AXButton" && abs($0.center.y - box.center.y) < 14 && $0.center.x > box.center.x && $0.center.x < box.frame.maxX + 60 }) { await MainActorHop.run { Input.click(x.center) } }
+                return (openName(now), nil)
+            }
             return ("", "pressed \(pick.1) but its chat did not open")
         }
         return ("", "no WhatsApp chat called \(asked.joined(separator: " or ")). Ask the user for the name saved in WhatsApp")
@@ -155,8 +167,17 @@ enum WhatsApp {
         }
         let want = AX.norm(containing)
         var tick: Item?, items: [Item] = []
-        for round in 0..<5 {
-            items = round == 0 ? await wait(3) { !mine($0).isEmpty } : await read()
+        var before: Item?
+        // Newest message first: go to the end of the chat.
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        if let down = (await read()).first(where: { AX.norm($0.label).contains("scroll to bottom") }) {
+            await MainActorHop.run { Input.click(down.center) }
+            try? await Task.sleep(nanoseconds: 700_000_000)
+        }
+        for _ in 0..<5 {
+            // A half-read chat once made an older message look like the last.
+            guard let whole = await readWhole() else { return "✗ NOT DONE: could not read the whole chat with \(chat.name). Nothing was deleted." }
+            items = whole
             let ticks = mine(items)
             if want.isEmpty { tick = ticks.last } else {
                 // the tick just under the last matching text
@@ -165,7 +186,7 @@ enum WhatsApp {
                     tick = ticks.first { $0.center.y >= t.center.y - 6 && $0.center.y - t.frame.maxY < 60 }
                 }
             }
-            if tick != nil { break }
+            if let t = tick { before = ticks.last { $0.center.y < t.center.y - 4 }; break }
             if let c = composer(items) { await MainActorHop.run { Input.scroll(lines: -9, at: CGPoint(x: c.center.x, y: c.frame.minY - 250)) } }
             try? await Task.sleep(nanoseconds: 500_000_000)
         }
@@ -190,7 +211,8 @@ enum WhatsApp {
             if arrow != nil { break }
         }
         guard let arrow else { return "✗ NOT DONE: the message's menu did not appear. Nothing was deleted." }
-        guard abs(arrow.center.y - tick.center.y) < 420 else { return "✗ NOT DONE: the menu belongs to another message. Nothing was deleted." }
+        let top = before?.center.y ?? 0
+        guard arrow.center.y > top - 14, arrow.center.y < tick.center.y + 20 else { return "✗ NOT DONE: the menu belongs to another message. Nothing was deleted." }
         await press(arrow)
         let menu = await wait(2) { has($0, ["delete"]) != nil }
         guard let del = has(menu, ["delete"]) else {
@@ -209,10 +231,20 @@ enum WhatsApp {
         Trace.log("wa_dialog", ["labels": dialog.filter { AX.norm($0.label).contains("delete") || AX.norm($0.label) == "cancel" }.map { "\($0.role) \($0.label)" }])
         func cancel() async {
             if let c = has(dialog, ["cancel"]) { await press(c) } else { _ = Input.press("escape") }
-            usleep(300_000)
-            _ = Input.press("escape")
+            // the bar that ticks messages stays open after Cancel
+            let bar = await wait(1.2) { has($0, ["cancel delete"]) != nil }
+            if let x = has(bar, ["cancel delete"]) { await press(x) }
         }
-        if dry { let l = dialog.map(\.label).filter { ask.contains(AX.norm($0)) }; await cancel(); return "dry run: reached \(l) for \"\(what)\" in \(chat.name), cancelled" }
+        // WhatsApp ticks the chosen message: it must be this one, alone.
+        let whole = await readWhole() ?? []
+        let marked = whole.filter { $0.role == "AXCheckBox" && AX.norm($0.label).hasPrefix("checkbox selected") }
+        let right = marked.count == 1 && marked[0].center.y > top && marked[0].center.y < tick.center.y + 12
+        Trace.log("wa_marked", ["count": marked.count, "y": marked.map { Int($0.center.y) }, "from": Int(top), "to": Int(tick.center.y), "ok": right])
+        if dry { let l = dialog.map(\.label).filter { ask.contains(AX.norm($0)) }; await cancel(); return "dry run: right message ticked: \(right); reached \(l) for \"\(what)\" in \(chat.name), cancelled" }
+        guard right else {
+            await cancel()
+            return "✗ NOT DONE: WhatsApp had another message selected, so Dive cancelled. Nothing was deleted."
+        }
         guard let final = has(dialog, [everyone ? "delete for everyone" : "delete for me"]) else {
             let forMe = has(dialog, ["delete for me"]) != nil
             await cancel()
