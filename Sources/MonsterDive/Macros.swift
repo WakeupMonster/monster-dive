@@ -22,10 +22,17 @@ enum Macros {
     /// Searches with the site's own search box, the way a person does once
     /// the site is open. Returns false when the page has no search box.
     static func searchOnPage(_ query: String) async -> Bool {
-        let items = await MainActorHop.run { AX.items(limit: 300, budget: 0.8) }
-        let top = Screen.bounds.height * 0.3
-        let fields = items.filter { $0.inPage && $0.isField && $0.frame.minY < top && $0.frame.width > 120 }
-        guard let box = fields.first(where: { AX.norm($0.label).contains("search") }) ?? fields.first else { return false }
+        // A tab just brought to the front needs a moment to show its page.
+        var hit: AX.Item?
+        for round in 0..<4 {
+            if round > 0 { try? await Task.sleep(nanoseconds: 350_000_000) }
+            let items = await MainActorHop.run { AX.items(limit: 300, budget: 0.8) }
+            let top = Screen.bounds.height * 0.3
+            let fields = items.filter { $0.inPage && $0.isField && $0.frame.minY < top && $0.frame.width > 120 }
+            hit = fields.first(where: { AX.norm($0.label).contains("search") }) ?? (round > 0 ? fields.first : nil)
+            if hit != nil { break }
+        }
+        guard let box = hit else { return false }
         await MainActorHop.run { Input.click(box.center) }
         usleep(150_000)
         _ = Input.press("cmd+a"); usleep(40_000)

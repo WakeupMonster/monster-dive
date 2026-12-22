@@ -129,10 +129,17 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     private enum Ear { case yes, unjudged, no }
     private var ear: Ear = .yes
     private var addressed: Bool { ear == .yes }
-    /// After Dive was called by name, the next steps need no name for this long.
+    /// After the user started the talk (key or name), no sentence needs the
+    /// name again: Ears reads each one. The session closes by itself after 5
+    /// minutes without a request.
     private var engagedUntil = Date.distantPast
-    static let engagedFor: TimeInterval = 120
-    func engage() { engagedUntil = Date().addingTimeInterval(Live.engagedFor) }
+    func engage() { engagedUntil = .distantFuture }
+    /// Words said while the talk key is down are for Dive, no question. The
+    /// transcript arrives a little after the key comes up.
+    private var keyedUntil = Date.distantPast
+    /// The model was cut off in the middle of a job by the current speech.
+    private var cutOff = false
+    var onAccepted: (() -> Void)?
     /// The sentence being heard, whole (heardText is only for the display).
     private var utterance = "", utteranceOpen = false, noted = false
     private var lastReply = ""
@@ -180,7 +187,10 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
 
     /// The talk key went down: whatever comes next is a new sentence.
     func beginUtterance() {
-        session.delegateQueue.addOperation { self.utteranceOpen = false }
+        session.delegateQueue.addOperation { self.utteranceOpen = false; self.keyedUntil = .distantFuture }
+    }
+    func endUtterance() {
+        session.delegateQueue.addOperation { self.keyedUntil = Date().addingTimeInterval(2) }
     }
 
     private func heardChunk(_ text: String) {
@@ -191,7 +201,7 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
             utterance = ""
             noted = false
             dropHeld()
-            ear = gateOn ? .unjudged : .yes
+            ear = gateOn && Date() >= keyedUntil ? .unjudged : .yes
         }
         utterance += text
         // Words were added: an answer about the shorter sentence is void.
@@ -227,7 +237,9 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
         if noted, !requests.isEmpty { requests[requests.count - 1] = t } else { requests.append(t); noted = true }
         if requests.count > 4 { requests.removeFirst(requests.count - 4) }
         doneSinceUser = []
+        cutOff = false
         Live.requestNow = t
+        DispatchQueue.main.async { self.onAccepted?() }
     }
 
     private func dropHeld() {
@@ -266,6 +278,16 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
         judging = true
         let round = judgeRound, text = utterance
         let names = wakeWords, recent = requests, reply = lastReply, k = key
+        // The small models are slow now and then: after 1.3 s, a step that
+        // is easy to undo goes ahead without their answer.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1.3) { [weak self] in
+            self?.session.delegateQueue.addOperation {
+                guard let self, round == self.judgeRound, self.judging, self.ear == .unjudged,
+                      Ears.easyToUndo(self.heldCalls.map { $0["name"] as? String ?? "" }) else { return }
+                Trace.log("judge_slow", ["text": text])
+                self.accept()
+            }
+        }
         Task {
             let verdict = text.isEmpty ? false : await Ears.isForDive(text, names: names, recent: recent, lastReply: reply, key: k)
             self.session.delegateQueue.addOperation {
@@ -284,6 +306,11 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
                     // Somebody talked while a job was running: carry on with it.
                     self.ear = .yes
                     if !calls.isEmpty { self.refuse(calls, "not run: the speech you just heard was not for you. Continue only with the user's request: \"\(self.requests.last ?? "")\"") }
+                    else if self.cutOff {
+                        // The talk interrupted the model in the middle of the job.
+                        self.send(["clientContent": ["turns": [["role": "user", "parts": [["text": "(That was somebody else talking, not me to you. If my request \"\(self.requests.last ?? "")\" is not finished, carry on from where you were; do not repeat a step. If it is finished, say nothing.)"]]]], "turnComplete": true]])
+                    }
+                    self.cutOff = false
                 } else {
                     self.ear = .no
                     if !calls.isEmpty { self.refuse(calls, Live.notForYou) }
@@ -505,6 +532,7 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
             }
             if content["interrupted"] as? Bool == true {
                 Trace.log("interrupted")
+                if taskOpen { cutOff = true }
                 DispatchQueue.main.async { self.onInterrupted?() }
             }
             if let turn = content["modelTurn"] as? [String: Any], let parts = turn["parts"] as? [[String: Any]] {

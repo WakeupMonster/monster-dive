@@ -34,8 +34,11 @@ enum Ears {
     /// on the sentence, which is a good sign. Allow what is easy to undo;
     /// anything that writes or sends needs a plain command.
     static func fallback(_ text: String, calls: [String]) -> Bool {
+        soundsLikeCommand(text) || easyToUndo(calls)
+    }
+    static func easyToUndo(_ calls: [String]) -> Bool {
         let safe: Set<String> = ["open_url", "open_app", "search", "look", "scroll", "media", "seek_video", "system", "read_page", "read_links", "window", "arrange_windows", "show_on_screen"]
-        return soundsLikeCommand(text) || (!calls.isEmpty && calls.allSatisfy(safe.contains))
+        return !calls.isEmpty && calls.allSatisfy(safe.contains)
     }
 
     /// A computer verb and a thing on the computer in the same sentence.

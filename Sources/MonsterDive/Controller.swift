@@ -49,6 +49,10 @@ final class Controller: ObservableObject {
         let w = UserDefaults.standard.string(forKey: stopWordsKey)?.trimmingCharacters(in: .whitespaces) ?? ""
         return (w.isEmpty ? defaultStopWords : w).split(separator: ",").map { "\"\($0.trimmingCharacters(in: .whitespaces))\"" }.joined(separator: ", ")
     }
+    /// One press starts a conversation: after the key comes up Dive keeps
+    /// listening. Off = the old way, the mic is open only while held.
+    static let keepKey = "keepListening"
+    static var keepListening: Bool { UserDefaults.standard.object(forKey: keepKey) as? Bool ?? true }
     static let tapKey = "tapHandsFree", idleKey = "idleClose"
     /// Wake word: in hands-free, Dive acts only on speech that names it.
     nonisolated static let wakeOnKey = "wakeOn", wakeWordsKey = "wakeWords", defaultWakeWords = "doom, doctor doom, dive, jarvis"
@@ -62,6 +66,14 @@ final class Controller: ObservableObject {
     /// Dev: a recorded sentence instead of the microphone, answers unheard.
     private var silentTest = false
     func devDrop() { live?.devDrop() }
+    /// Dev: a recorded sentence spoken while the talk key is held.
+    func holdAndHear(wav path: String) {
+        guard !on, let d = FileManager.default.contents(atPath: path) else { return }
+        silentTest = true; isTest = true
+        hotDown()
+        hear(wav: path)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Double(d.count) / 32000 + 0.5) { self.hotUp() }
+    }
     func hear(wav path: String) {
         if !on { silentTest = true; isTest = true; mode = .handsFree; micOpen = false; start() }
         guard silentTest, let d = FileManager.default.contents(atPath: path), d.count > 4096 else { return }
@@ -110,6 +122,7 @@ final class Controller: ObservableObject {
     func hotUp(at time: Date = Date()) {
         guard isDown else { return }
         isDown = false
+        live?.endUtterance()
         SystemSound.hush(false)
         // Measured from when the keys really moved: starting the audio can
         // hold the main thread, and a quick tap must never read as a hold.
@@ -131,6 +144,14 @@ final class Controller: ObservableObject {
             return
         }
         if mode == .handsFree { return }  // a long press while hands-free changes nothing
+        if Self.keepListening {
+            // The sentence said while holding is sent when the voice rests;
+            // the next ones need no key.
+            mode = .handsFree
+            Trace.log("hands_free_on", ["after": "hold"])
+            bumpIdle()
+            return
+        }
         micOpen = false
         live?.endAudio()
         if phase == .listening { phase = .working; action = "Thinking…" }
@@ -166,7 +187,11 @@ final class Controller: ObservableObject {
             if self.phase != .working { self.phase = .speaking }
         }
         l.onInterrupted = { [weak self] in self?.audio.interrupt() }
-        l.onHeard = { [weak self] t in self?.heard = t; self?.turnText = t; self?.said = ""; self?.justDone = false; self?.bumpIdle() }
+        l.onHeard = { [weak self] t in self?.heard = t; self?.turnText = t; self?.said = ""; self?.justDone = false
+            // Hands-free: other people's talk must not keep the mic open for ever.
+            if self?.mode != .handsFree { self?.bumpIdle() }
+        }
+        l.onAccepted = { [weak self] in self?.bumpIdle() }
         l.onSaid = { [weak self] t in self?.said += t }
         l.onTool = { [weak self] name, args in
             self?.justDone = false
@@ -275,13 +300,13 @@ final class Controller: ObservableObject {
         Trace.log("problem", ["text": p])
     }
 
-    /// The session closes itself after 3 quiet minutes, so the mic is never left open.
+    /// The session closes itself after 5 minutes without a request, so the mic is never left open.
     private func bumpIdle() {
         idleTimer?.invalidate()
         // Push-to-talk sessions close sooner: a fresh session also starts
         // with an empty context, which keeps every request cheap.
         let quiet = UserDefaults.standard.integer(forKey: Self.idleKey)
-        idleTimer = Timer.scheduledTimer(withTimeInterval: mode == .handsFree ? 180 : Double(quiet > 0 ? quiet : 45), repeats: false) { [weak self] _ in
+        idleTimer = Timer.scheduledTimer(withTimeInterval: mode == .handsFree ? 300 : Double(quiet > 0 ? quiet : 45), repeats: false) { [weak self] _ in
             Task { @MainActor in
                 Trace.log("idle_stop")
                 self?.stop()

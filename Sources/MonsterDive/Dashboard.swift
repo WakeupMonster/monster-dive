@@ -170,7 +170,7 @@ private struct HomePage: View {
             VStack(spacing: 6) {
                 Text("What shall we do today, \(callMe.isEmpty ? "Sir" : callMe)?")
                     .font(.system(size: 30, weight: .bold, design: .rounded)).foregroundStyle(.white)
-                Text("Hold \(AppDelegate.hotKeyLabel) and speak, or type a task.").font(.system(size: 14)).foregroundStyle(DashboardView.dim)
+                Text(Controller.keepListening ? "Press \(AppDelegate.hotKeyLabel) once and keep talking, or type a task." : "Hold \(AppDelegate.hotKeyLabel) and speak, or type a task.").font(.system(size: 14)).foregroundStyle(DashboardView.dim)
             }
             HStack(spacing: 10) {
                 TextField("Tell Dive what to do…", text: $task)
@@ -368,6 +368,7 @@ private struct VoicePage: View {
 private struct TalkingPage: View {
     @AppStorage(AppDelegate.hotKeyKey) private var hotKey = "optSpace"
     @AppStorage(Controller.tapKey) private var tapHandsFree = true
+    @AppStorage(Controller.keepKey) private var keep = true
     @AppStorage(Controller.stopWordsKey) private var stopWords = Controller.defaultStopWords
     @AppStorage(Controller.idleKey) private var idle = 45
     @AppStorage(Controller.wakeOnKey) private var wakeOn = true
@@ -383,7 +384,10 @@ private struct TalkingPage: View {
                 }
                 .labelsHidden().pickerStyle(.menu).fixedSize()
             }
-            Row(icon: "hand.point.down", text: "Hold \(label): talk, let go to send. The mic is off otherwise.")
+            LabeledRow("Keep listening after I let go") {
+                Toggle("", isOn: $keep).labelsHidden().toggleStyle(.switch)
+            }
+            Row(icon: "hand.point.down", text: keep ? "Press \(label) once and keep talking, also while Dive is working. Tap it again or say a stop word to end." : "Hold \(label): talk, let go to send. The mic is off otherwise.")
             LabeledRow("Tap \(label) for hands-free (tap again to stop)") {
                 Toggle("", isOn: $tapHandsFree).labelsHidden().toggleStyle(.switch)
             }
@@ -393,7 +397,7 @@ private struct TalkingPage: View {
                 Toggle("", isOn: $wakeOn).labelsHidden().toggleStyle(.switch)
             }
             TextField(Controller.defaultWakeWords, text: $wakeWords).textFieldStyle(.roundedBorder).disabled(!wakeOn)
-            Text("Say one of these names (comma separated) to start: \"Doom, YouTube kholo\". Then give the next steps without the name: \"ab ye search karo\", \"is video ko kholo\", \"like karo\". Dive checks each sentence and ignores talk with other people and the sound of videos. After 2 minutes without a step, say the name again. Takes effect from the next session.")
+            Text("Say one of these names (comma separated) to start: \"Doom, YouTube kholo\". Then give the next steps without the name: \"ab ye search karo\", \"is video ko kholo\", \"like karo\". Dive checks each sentence and ignores talk with other people and the sound of videos. Takes effect from the next session.")
                 .font(.caption).foregroundStyle(DashboardView.dim).fixedSize(horizontal: false, vertical: true)
             Button("Reset to default") { wakeWords = Controller.defaultWakeWords }.buttonStyle(.link)
         }
@@ -417,7 +421,7 @@ private struct TalkingPage: View {
                 }
                 .labelsHidden().pickerStyle(.segmented).fixedSize()
             }
-            Text("A new session starts with an empty memory, which keeps every request cheap. Hands-free closes after 3 quiet minutes.")
+            Text("A new session starts with an empty memory, which keeps every request cheap. Continuous listening closes after 5 minutes without a request.")
                 .font(.caption).foregroundStyle(DashboardView.dim).fixedSize(horizontal: false, vertical: true)
         }
     }

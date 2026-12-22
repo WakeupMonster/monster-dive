@@ -53,7 +53,7 @@ Dive fills the cart (and stops: it never orders), copies the links, saves the Gm
 
 1. Open Dive and allow **Microphone**, **Screen Recording** and **Accessibility** when macOS asks.
 2. **Connection → paste your Gemini API key** ([get one free at Google AI Studio](https://aistudio.google.com/apikey)).
-3. Hold **⌥ Space** and talk. Let go to send. Tap it for hands-free. Say **"bas"** to stop.
+3. Press **⌥ Space** once and talk. Keep giving the next steps, no key needed. Say **"bas"** or tap the key again to stop.
 
 ## Things to say
 

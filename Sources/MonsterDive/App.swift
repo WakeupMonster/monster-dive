@@ -332,6 +332,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 case "!snap": Task { await DevShots.snap() }
                 case "!models": Task { await Ears.bench(key: Keychain.read(Controller.keyAccount) ?? "") }
                 case _ where line.hasPrefix("!wav "): c.hear(wav: String(line.dropFirst(5)))
+                case _ where line.hasPrefix("!hold "): c.holdAndHear(wav: String(line.dropFirst(6)))
                 case "!drop": c.devDrop()
                 case "!audio":
                     // dev: does echo cancellation start on these devices?

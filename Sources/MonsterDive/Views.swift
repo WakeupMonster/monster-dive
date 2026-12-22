@@ -16,12 +16,12 @@ struct PillView: View {
     var title: String {
         if let p = c.problem { return p }
         switch c.phase {
-        case .off: return "Hold \(AppDelegate.hotKeyLabel) to talk"
+        case .off: return Controller.keepListening ? "Press \(AppDelegate.hotKeyLabel) once, then just talk" : "Hold \(AppDelegate.hotKeyLabel) to talk"
         case .connecting: return "Waking up…"
         case .listening:
             if !c.heard.isEmpty { return c.heard }
-            if c.mode == .handsFree { return "Listening…" }
-            return c.micOpen ? "Listening… let go to send" : "Hold \(AppDelegate.hotKeyLabel) to talk"
+            if c.mode == .handsFree { return "Listening… just talk" }
+            return c.micOpen ? (Controller.keepListening ? "Listening…" : "Listening… let go to send") : "Hold \(AppDelegate.hotKeyLabel) to talk"
         case .working: return c.action.isEmpty ? "Working…" : c.action
         case .speaking: return c.said.isEmpty ? "…" : c.said
         case .error: return c.problem ?? "Something went wrong"
@@ -30,7 +30,7 @@ struct PillView: View {
 
     var subtitle: String? {
         switch c.phase {
-        case .off: return "Tap for hands-free · say “bas” to stop"
+        case .off: return Controller.keepListening ? "Say “bas” or tap again to stop" : "Tap for hands-free · say “bas” to stop"
         case .listening where c.mode == .handsFree && c.heard.isEmpty: return "Hands-free · say “bas” or tap \(AppDelegate.hotKeyLabel) to stop"
         case .working, .speaking: return c.heard.isEmpty ? nil : "“\(c.heard)”"
         default: return nil
@@ -56,7 +56,7 @@ struct PillView: View {
     var bubble: String? {
         if c.phase == .error { return title }
         if c.justDone, !c.said.isEmpty { return c.said }
-        if !c.on { return hover ? "Hold \(AppDelegate.hotKeyLabel) to talk · drag me anywhere" : nil }
+        if !c.on { return hover ? (Controller.keepListening ? "Press \(AppDelegate.hotKeyLabel) once, then just talk · drag me anywhere" : "Hold \(AppDelegate.hotKeyLabel) to talk · drag me anywhere") : nil }
         return title
     }
 
