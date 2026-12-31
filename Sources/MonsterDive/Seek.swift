@@ -26,9 +26,42 @@ enum Seek {
             let best = found.first { AX.norm($0.item.label).contains("seek") } ?? found.max { $0.item.frame.width < $1.item.frame.width }
             let ad = items.contains { $0.inPage && ["skip ad", "skip ads", "sponsored", "visit advertiser"].contains(where: AX.norm($0.label).hasPrefix) }
             Trace.log("seek_bars", ["bars": found.map { "\($0.item.label.prefix(60)) \($0.now)/\($0.end) w\(Int($0.item.frame.width))" }, "ad": ad])
-            if let best { return best }
+            if let best {
+                // Prime Video's bar runs from 0 to 100, not in seconds.
+                if best.end == 100, let t = await percent(best.item, best.now, items) { return (best.item, t.now, t.end) }
+                return best
+            }
         }
         return nil
+    }
+
+    /// The real length behind a 0 to 100 bar: from the times on the player,
+    /// else by moving a little with the arrow key and seeing how far it went.
+    nonisolated(unsafe) static var learned: (title: String, end: Double)?
+    static func percent(_ bar: AX.Item, _ now: Double, _ items: [AX.Item]) async -> (now: Double, end: Double)? {
+        func secs(_ s: String) -> [Double] {
+            guard let re = try? NSRegularExpression(pattern: #"(?<![\d:])(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?![\d:])"#) else { return [] }
+            return re.matches(in: s, range: NSRange(s.startIndex..., in: s)).map { m in
+                (1...3).map { Range(m.range(at: $0), in: s).flatMap { Double(s[$0]) } ?? 0 }.reduce(0) { $0 * 60 + $1 }
+            }
+        }
+        let title = await MainActorHop.run { AX.frontWindowTitle }
+        let near = items.filter { $0.inPage && abs($0.center.y - bar.center.y) < 90 }.flatMap { secs($0.label) } + secs(AX.string(bar.element, "AXValueDescription"))
+        // "5:10" and "28:50 left", or "5:10 / 34:00".
+        if now > 0.5, let a = near.min(), let b = near.max(), b > 60 {
+            for end in [b, a + b] where abs(a / end * 100 - now) < 1.5 { learned = (title, end); return (now / 100 * end, end) }
+        }
+        if let l = learned, l.title == title { return (now / 100 * l.end, l.end) }
+        func value() async -> Double { await MainActorHop.run { (AX.attr(bar.element, kAXValueAttribute) as? NSNumber)?.doubleValue ?? 0 } }
+        let from = await value(), t0 = Date()
+        for _ in 0..<3 { _ = Input.press("right"); try? await Task.sleep(nanoseconds: 250_000_000) }
+        try? await Task.sleep(nanoseconds: 900_000_000)
+        let to = await value(), moved = 30 + Date().timeIntervalSince(t0)
+        guard to - from > 0.05 else { return nil }
+        let end = moved / (to - from) * 100
+        learned = (title, end)
+        Trace.log("seek_learned", ["from": from, "to": to, "end": end])
+        return (to / 100 * end, end)
     }
 
     static func clock(_ s: Double) -> String {

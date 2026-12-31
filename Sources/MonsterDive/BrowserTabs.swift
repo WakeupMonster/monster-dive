@@ -132,4 +132,46 @@ enum BrowserTabs {
         NSWorkspace.shared.runningApplications.first { $0.localizedName == h.browser }?.activate()
         Trace.log("tab_reused", ["browser": h.browser, "url": h.url])
     }
+
+    /// Goes to an open tab by its title or site ("Google Meet wala tab"), or
+    /// by its number in the front window ("ninth tab"; -1 is the last).
+    static func go(name: String, number: Int?) -> String {
+        guard let first = running().first else { return "✗ NOT DONE: no browser is open." }
+        if let n = number, n != 0 {
+            let tabs = list(first).first ?? []
+            let i = n < 0 ? tabs.count : n
+            guard i >= 1, i <= tabs.count else { return "✗ NOT DONE: the front window has only \(tabs.count) tabs." }
+            focus(Hit(browser: first, window: 1, tab: i, url: tabs[i - 1]))
+            return "✓ switched to tab \(i) of \(tabs.count): \(host(tabs[i - 1]))"
+        }
+        let skip: Set<String> = ["tab", "tabs", "wala", "wali", "the", "page", "open"]
+        let want = AX.norm(name).split(separator: " ").map(String.init).filter { !skip.contains($0) }
+        guard !want.isEmpty else { return "✗ NOT DONE: which tab?" }
+        var hits: [(Hit, String, Int)] = [], names: [String] = []
+        for b in running() {
+            let word = b == "Safari" ? "name" : "title"
+            let (d, _) = run("tell application \"\(b)\" to get \(word) of every tab of every window")
+            for (w, urls) in list(b).enumerated() {
+                let titles = d?.atIndex(w + 1)
+                for (t, url) in urls.enumerated() {
+                    let title = titles?.atIndex(t + 1)?.stringValue ?? ""
+                    names.append(title.isEmpty ? host(url) : String(title.prefix(40)))
+                    let ti = AX.norm(title), si = AX.norm(host(url))
+                    let words = Set((ti + " " + si + " " + AX.norm(url)).split(separator: " ").map(String.init))
+                    // Every word said must be there; the site itself counts most.
+                    guard want.allSatisfy({ x in words.contains { $0 == x || (x.count > 3 && $0.hasPrefix(x)) } }) else { continue }
+                    var s = 10
+                    if want.allSatisfy({ si.contains($0) }) { s += 20 }
+                    if ti.hasPrefix(want.joined(separator: " ")) { s += 8 }
+                    if w == 0 { s += 3 }
+                    hits.append((Hit(browser: b, window: w + 1, tab: t + 1, url: url), title, s))
+                }
+            }
+        }
+        guard let best = hits.max(by: { $0.2 < $1.2 }) else {
+            return "✗ NOT DONE: no open tab matches \"\(name)\". Open tabs: \(names.prefix(40).joined(separator: " | "))"
+        }
+        focus(best.0)
+        return "✓ switched to the tab \"\(best.1.prefix(80))\" (\(host(best.0.url)))"
+    }
 }

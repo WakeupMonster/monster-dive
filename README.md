@@ -68,6 +68,8 @@ Dive fills the cart (and stops: it never orders), copies the links, saves the Gm
 | "Chrome ko left half mein kar do" | Splits the screen: Chrome on the left half |
 | "Four windows: Chrome Rajat profile top right, Notes top left, Settings bottom right, Finder bottom left" | Opens all four and puts each in its corner |
 | "YouTube pe mere channel ki pehli video pe comment karo: Doctor Doom is here" | Opens the video, posts the comment and checks it shows |
+| "Meri raw clips cut karo" | Removes the silences and the repeated takes, joins the rest into a new video, leaves the originals alone |
+| "Downloads ki last 3 videos timeline mein daal do" | Drags the real files from the folder onto the app |
 | "Volume 30 kar do" / "Dark mode on karo" / "Notes minimize karo" | Done, and checked |
 
 ## Your screen, your rules

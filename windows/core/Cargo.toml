@@ -1,0 +1,18 @@
+[package]
+name = "dive-core"
+version = "0.2.0"
+edition = "2024"
+license = "MIT"
+description = "Monster Dive's voice session: no Windows calls, so it is tested on any computer"
+
+[dependencies]
+base64 = "0.22"
+futures-util = "0.3"
+parking_lot = "0.12"
+reqwest = { version = "0.12", default-features = false, features = ["json", "native-tls"] }
+serde_json = "1.0"
+tokio = { version = "1.43", features = ["full"] }
+tokio-tungstenite = { version = "0.24", features = ["native-tls"] }
+
+[[example]]
+name = "try_live"

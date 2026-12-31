@@ -37,7 +37,7 @@ enum Ears {
         soundsLikeCommand(text) || easyToUndo(calls)
     }
     static func easyToUndo(_ calls: [String]) -> Bool {
-        let safe: Set<String> = ["open_url", "open_app", "search", "look", "scroll", "media", "seek_video", "system", "read_page", "read_links", "window", "arrange_windows", "show_on_screen"]
+        let safe: Set<String> = ["open_url", "open_app", "search", "look", "scroll", "media", "seek_video", "system", "read_page", "read_links", "window", "arrange_windows", "show_on_screen", "find_files", "switch_tab", "move_character"]
         return !calls.isEmpty && calls.allSatisfy(safe.contains)
     }
 
@@ -46,7 +46,7 @@ enum Ears {
         let t = " " + text.lowercased() + " "
         let verbs = ["open", "khol", "search", "play", "pause", "scroll", "click", "like kar", "close", "band kar", "chala", "skip", "copy", "delete", "minimi", "dikha", "aage", "peeche", "forward", "dekhna hai", "dekhni hai", "dhoond", "highlight", "type", "laga", "chale jao", "pe jao",
                      "खोल", "सर्च", "प्ले", "पॉज", "स्क्रॉल", "क्लिक", "लाइक", "बंद कर", "चला", "स्किप", "कॉपी", "डिलीट", "दिखा", "हाईलाइट", "लगा", "चले जाओ"]
-        let things = ["youtube", "video", "tab", "window", "screen", "page", "channel", "link", "chrome", "gmail", "whatsapp", "instagram", "google", "volume", "song", "gaana", "gaane", " ad ", "comment", "reel", "prime", "movie", "series", "news", "icon", "isko", "isse", "ye ", "button", "message", "neeche", "upar", "down", " up ",
+        let things = ["youtube", "video", "tab", "window", "screen", "page", "channel", "link", "chrome", "gmail", "whatsapp", "instagram", "google", "volume", "song", "gaana", "gaane", " ad ", "comment", "reel", "prime", "movie", "series", "news", "icon", "isko", "isse", "ye ", " it ", " it. ", " this ", " this. ", "file", "folder", "clip", "timeline", "button", "message", "neeche", "upar", "down", " up ",
                       "यूट्यूब", "वीडियो", "टैब", "विंडो", "स्क्रीन", "पेज", "चैनल", "लिंक", "व्हाट्सएप", "गाना", "गाने", "सॉन्ग", "ऐड", "इसको", "इसे", "यह", "नीचे", "ऊपर", "मैसेज"]
         return verbs.contains(where: t.contains) && things.contains(where: t.contains) && !t.contains("subscribe") && !t.contains("doston") && !t.contains("guys")
     }

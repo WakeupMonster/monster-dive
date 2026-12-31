@@ -8,6 +8,8 @@ enum Tools {
     }
     static let str: [String: Any] = ["type": "string"]
 
+    static let filesArgs: [String: [String: Any]] = ["folder": str, "names": ["type": "array", "items": str], "kind": str, "newest": ["type": "integer"]]
+
     static let declarations: [[String: Any]] = [
         ["name": "open_app",
          "description": "Open or switch to a Mac app by name (Chrome, Notes, Settings, WhatsApp...). If no such app exists it opens the matching website.",
@@ -25,11 +27,11 @@ enum Tools {
          "description": "Turn the microphone off and end the session. Use when the user says to stop listening, be quiet, go to sleep, bye, 'bas', 'ruko', 'ab mat suno', or that they are talking to someone else.",
          "parametersJsonSchema": obj([:], required: [])],
         ["name": "click",
-         "description": "Click a button, link, tab, menu or field in the front window, by its visible name (\"Subscribe\", \"Compose\") or by number from the last look (\"#12\").",
-         "parametersJsonSchema": obj(["target": str, "double": ["type": "boolean"]], required: ["target"])],
+         "description": "Click a button, link, tab, menu or field in the front window, by its visible name (\"Subscribe\", \"Compose\") or by number from the last look (\"#12\"). hold: \"cmd\" or \"shift\" while clicking, to pick several things.",
+         "parametersJsonSchema": obj(["target": str, "double": ["type": "boolean"], "hold": str], required: ["target"])],
         ["name": "click_at",
          "description": "Click a point on the screenshot from look, on a 0-1000 grid. Only when click by name cannot find it.",
-         "parametersJsonSchema": obj(["x": ["type": "number"], "y": ["type": "number"], "double": ["type": "boolean"]], required: ["x", "y"])],
+         "parametersJsonSchema": obj(["x": ["type": "number"], "y": ["type": "number"], "double": ["type": "boolean"], "hold": str], required: ["x", "y"])],
         ["name": "type_text",
          "description": "Type text where the cursor is. Optional into: the name of a field to click first. submit true presses Return after.",
          "parametersJsonSchema": obj(["text": str, "into": str, "submit": ["type": "boolean"]], required: ["text"])],
@@ -43,7 +45,7 @@ enum Tools {
          "description": "Fast power move: opens a page, waits for it, and copies the top N link addresses containing a filter to the clipboard. Only when the user asked to copy links. For a profile's newest reels: url https://www.instagram.com/<handle>/reels/ with contains /reel/.",
          "parametersJsonSchema": obj(["url": str, "contains": str, "count": ["type": "integer"]], required: ["url"])],
         ["name": "whatsapp_send",
-         "description": "Sends one WhatsApp message in WhatsApp Web: opens the person's chat by name, checks it is the right chat, types, sends, and checks it shows. Only when the user asked to send it. contact: the name as the user said it. also_called: another name for the same person, if the user gave one. text: the message; {clipboard} inserts the link or text copied last.",
+         "description": "Sends one WhatsApp message in WhatsApp Web: opens the person's chat by name, checks it is the right chat, types, sends, and checks it shows. Only when the user asked to send it. contact: the name as the user said it; or \"pinned 1\" for the first pinned chat (\"pinned 2\" the second), \"top 1\" for the first chat in the list, \"open chat\" for the one that is open. also_called: another name for the same person, if the user gave one. text: the message; {clipboard} inserts the link or text copied last.",
          "parametersJsonSchema": obj(["contact": str, "also_called": str, "text": str], required: ["contact", "text"])],
         ["name": "whatsapp_delete",
          "description": "Deletes one message the user sent on WhatsApp, for everyone: the last one they sent in that chat, or the last one containing some words. Only when the user asked to delete it. contact: whose chat (empty = the chat that is open). for_everyone defaults to true.",
@@ -58,8 +60,8 @@ enum Tools {
          "description": "Put up to 4 apps on screen at once, one per slot (e.g. the four corners, or left/right halves). Opens apps that are not open, opens a new window when the same app is listed twice or new_window is true, and opens a Chrome profile by name (profile). One call for the whole layout.",
          "parametersJsonSchema": obj(["windows": ["type": "array", "items": obj(["app": str, "slot": str, "profile": str, "new_window": ["type": "boolean"]], required: ["app", "slot"])]], required: ["windows"])],
         ["name": "system",
-         "description": "Mac settings: volume (value 0-100), mute, unmute, dark_mode, light_mode, toggle_dark_mode, battery (read), lock_screen.",
-         "parametersJsonSchema": obj(["action": str, "value": ["type": "integer"]], required: ["action"])],
+         "description": "Mac settings: volume and brightness (value 0-100 to set, or by to change from now, e.g. 20 or -20), mute, unmute, dark_mode, light_mode, toggle_dark_mode, battery (read), usage (read: what uses the processor and memory), lock_screen.",
+         "parametersJsonSchema": obj(["action": str, "value": ["type": "integer"], "by": ["type": "integer"]], required: ["action"])],
         ["name": "youtube_comment",
          "description": "Fast power move: opens a YouTube channel's Nth latest video (index 1 = newest; Shorts if the channel has no long videos) and posts the comment, then checks it shows. Only when the user asked for that exact comment. channel: a handle like @Rajat_Ships, or the channel name.",
          "parametersJsonSchema": obj(["channel": str, "index": ["type": "integer"], "text": str], required: ["channel", "text"])],
@@ -81,6 +83,27 @@ enum Tools {
             "marks": ["type": "array", "items": obj(["kind": ["type": "string", "enum": Annotations.Kind.allCases.map(\.rawValue)], "target": str, "text": str, "color": str,
                                                      "x": ["type": "number"], "y": ["type": "number"], "w": ["type": "number"], "h": ["type": "number"]], required: ["kind"])],
             "caption": str, "seconds": ["type": "number"], "add": ["type": "boolean"], "clear": ["type": "boolean"]], required: [])],
+        ["name": "find_files",
+         "description": "Lists files in one of the user's folders. folder: as the user said it (Downloads, 'Boom Plus Bold', Downloads/Doom + Board, a full path), 'finder' for the folder open in Finder, 'selection' for what is selected in Finder. kind: video, image, audio, folder, or an ending like pdf. names: only these. newest: only the N newest.",
+         "parametersJsonSchema": obj(filesArgs, required: ["folder"])],
+        ["name": "open_files",
+         "description": "Opens a folder in Finder, or files in their app. app: a certain app (e.g. VN, Photoshop). Same folder, names, kind, newest as find_files. Only folder given: opens that folder in Finder.",
+         "parametersJsonSchema": obj(filesArgs.merging(["app": str]) { a, _ in a }, required: ["folder"])],
+        ["name": "drag_files",
+         "description": "Drags real files from a folder and drops them on an app, like dragging out of Finder: onto a video editor's timeline, an upload box, a chat, a mail. Reports whether the app took them. Same folder, names, kind, newest as find_files. app: the app to drop on (brought to the front). Where: x and y on the 0-1000 grid of the screenshot (best), or target, a name or #number on screen; empty = the middle of the window. Originals are copied, never moved.",
+         "parametersJsonSchema": obj(filesArgs.merging(["app": str, "target": str, "x": ["type": "number"], "y": ["type": "number"]]) { a, _ in a }, required: ["folder"])],
+        ["name": "drag",
+         "description": "Drags something that is on the screen from one place to another (a clip on a timeline, a slider, a card, a window edge). Points are on the 0-1000 grid of the screenshot; from_target / to_target are names or #numbers and can replace them. For files from a folder use drag_files.",
+         "parametersJsonSchema": obj(["from_x": ["type": "number"], "from_y": ["type": "number"], "to_x": ["type": "number"], "to_y": ["type": "number"], "from_target": str, "to_target": str], required: [])],
+        ["name": "cut_video",
+         "description": "Edits raw video clips: removes the silences and the repeated or broken takes, joins the clips in name order and saves a NEW video beside them (originals untouched). Same folder, names, kind, newest as find_files. separate true: one cut file per clip instead of one joined video. remove_retakes false: only silences. pause_seconds: how long a silence must be to go (default 0.5; smaller is tighter). trim_only true with from_seconds / to_seconds: only trims. app: also open the result in this editor.",
+         "parametersJsonSchema": obj(filesArgs.merging(["separate": ["type": "boolean"], "remove_retakes": ["type": "boolean"], "pause_seconds": ["type": "number"], "trim_only": ["type": "boolean"], "from_seconds": ["type": "number"], "to_seconds": ["type": "number"], "app": str]) { a, _ in a }, required: ["folder"])],
+        ["name": "switch_tab",
+         "description": "Goes to a browser tab that is already open. name: words from its title or site ('Google Meet', 'Gmail', 'Claude'). Or number: its place in the front window (9 = ninth, -1 = last).",
+         "parametersJsonSchema": obj(["name": str, "number": ["type": "integer"]], required: [])],
+        ["name": "move_character",
+         "description": "Moves Dive's own character on the screen: top, bottom, left, right, center, top left, top right, bottom left, bottom right.",
+         "parametersJsonSchema": obj(["position": str], required: ["position"])],
         ["name": "scroll",
          "description": "Scroll the front window. direction up or down, amount in screens (default 1).",
          "parametersJsonSchema": obj(["direction": str, "amount": ["type": "number"]], required: ["direction"])],
@@ -103,7 +126,7 @@ enum Tools {
         // An open tab on the site is reused unless the user asked for a new one.
         Apps.wantNewTab = b("new_tab")
         defer { Apps.wantNewTab = false }
-        let needsAX: Set<String> = ["click", "click_at", "type_text", "press_keys", "scroll", "look", "add_to_cart", "copy_links", "read_page", "youtube_comment", "gmail_draft", "whatsapp_send", "whatsapp_delete", "window", "arrange_windows", "show_on_screen", "seek_video"]
+        let needsAX: Set<String> = ["click", "click_at", "type_text", "press_keys", "scroll", "look", "add_to_cart", "copy_links", "read_page", "youtube_comment", "gmail_draft", "whatsapp_send", "whatsapp_delete", "window", "arrange_windows", "show_on_screen", "seek_video", "drag_files", "drag"]
         if needsAX.contains(name) && !AX.trusted {
             return Result(text: "error: Monster Dive needs Accessibility permission (System Settings > Privacy & Security > Accessibility). Tell the user.")
         }
@@ -119,13 +142,20 @@ enum Tools {
         case "stop_listening":
             return Result(text: "ok, the microphone turns off after your goodbye")
         case "click":
+            if let f = Input.modifiers[s("hold").lowercased()] {
+                return await MainActorHop.run {
+                    guard let it = item(s("target")) else { return Result(text: "error: nothing called \"\(s("target"))\" in the front window") }
+                    AX.show(it.center, it.label); Input.click(it.center, with: f)
+                    return Result(text: "clicked \"\(it.label)\" holding \(s("hold"))")
+                }
+            }
             return await MainActorHop.run { click(s("target"), double: b("double")) }
         case "click_at":
             guard let x = n("x"), let y = n("y") else { return Result(text: "error: x and y needed") }
             let r = Screen.bounds
             let p = CGPoint(x: r.minX + x / 1000 * r.width, y: r.minY + y / 1000 * r.height)
             AX.show(p, "")
-            Input.click(p, double: b("double"))
+            Input.click(p, double: b("double"), with: Input.modifiers[s("hold").lowercased()] ?? [])
             return Result(text: "clicked at \(Int(x)),\(Int(y))")
         case "type_text":
             if !s("into").isEmpty {
@@ -160,7 +190,7 @@ enum Tools {
             }.filter { !$0.app.isEmpty }
             return Result(text: await WindowTools.arrange(items))
         case "system":
-            return Result(text: SystemTools.act(s("action").lowercased(), value: n("value").map { Int($0) }))
+            return Result(text: SystemTools.act(s("action").lowercased(), value: n("value").map { Int($0) }, by: n("by").map { Int($0) }))
         case "youtube_comment":
             return Result(text: await Macros.youtubeComment(channel: s("channel"), index: Int(n("index") ?? 1), text: s("text")))
         case "whatsapp_send":
@@ -200,6 +230,34 @@ enum Tools {
         case "seek_video":
             guard n("by_seconds") != nil || n("to_seconds") != nil else { return Result(text: "error: by_seconds or to_seconds needed") }
             return Result(text: await Seek.run(by: n("by_seconds"), to: n("to_seconds")))
+        case "find_files":
+            return Result(text: await Files.list(Files.Ask(a)))
+        case "open_files":
+            return Result(text: await Files.open(Files.Ask(a), app: s("app")))
+        case "drag_files":
+            return Result(text: await FileDrag.run(Files.Ask(a), to: s("target"), app: s("app"), x: n("x"), y: n("y")))
+        case "drag":
+            let g = Screen.bounds
+            func place(_ t: String, _ x: Double?, _ y: Double?) async -> CGPoint? {
+                if let x, let y { return CGPoint(x: g.minX + x / 1000 * g.width, y: g.minY + y / 1000 * g.height) }
+                return t.isEmpty ? nil : await MainActorHop.run { item(t)?.center }
+            }
+            guard let p = await place(s("from_target"), n("from_x"), n("from_y")), let q = await place(s("to_target"), n("to_x"), n("to_y")) else {
+                return Result(text: "✗ NOT DONE: could not find the start or the end of the drag. Look with picture true and give all four numbers.")
+            }
+            AX.show(p, "")
+            await MainActorHop.run { Input.letThrough(p); Input.letThrough(q) }
+            await Input.dragPath(from: p, to: q)
+            await MainActorHop.run { Input.restoreThrough() }
+            return Result(text: "dragged. Look to see whether it moved before you say so.")
+        case "cut_video":
+            return Result(text: await Cut.run(Files.Ask(a), a))
+        case "switch_tab":
+            let r = await MainActorHop.run { BrowserTabs.go(name: s("name"), number: n("number").map { Int($0) }) }
+            lastNavigation = Date()
+            return Result(text: r)
+        case "move_character":
+            return Result(text: await MainActor.run { AppDelegate.shared?.moveCharacter(s("position")) ?? "error: no character" })
         case "press_keys":
             if let err = Input.press(s("keys")) { return Result(text: "error: \(err)") }
             return Result(text: "pressed \(s("keys"))")
@@ -254,6 +312,13 @@ enum Tools {
         if !caption.isEmpty { out += "; caption shown" }
         if !missing.isEmpty { out += ". Not found on screen: \(missing.joined(separator: ", "))" }
         return out + (secs > 0 ? " (fades in \(Int(secs)) s)" : " (stays until cleared)")
+    }
+
+    /// The thing on screen with this name, or #number from the last look.
+    static func item(_ target: String) -> AX.Item? {
+        let t = target.trimmingCharacters(in: .whitespaces)
+        if t.hasPrefix("#"), let i = Int(t.dropFirst()) { return AX.lastItems.indices.contains(i) ? AX.lastItems[i] : nil }
+        return AX.find(t, in: AX.items())
     }
 
     static func click(_ target: String, double: Bool) -> Result {

@@ -1,0 +1,49 @@
+[package]
+name = "monster-dive"
+version = "0.2.0"
+edition = "2024"
+license = "MIT"
+description = "Monster Dive: talk to your PC"
+
+[[bin]]
+name = "MonsterDive"
+path = "src/main.rs"
+
+[target.'cfg(windows)'.dependencies]
+anyhow = "1.0"
+buadive-cursor = { path = "../vendor/buadive-cursor" }
+buadive-uia = { path = "../vendor/buadive-uia" }
+cpal = "0.15"
+dive-core = { path = "../core" }
+futures-util = "0.3"
+parking_lot = "0.12"
+serde_json = "1.0"
+tokio = { version = "1.43", features = ["full"] }
+windows = { version = "0.58", features = [
+    "implement",
+    "Foundation",
+    "Foundation_Collections",
+    "Media_Control",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_Security",
+    "Win32_Security_Credentials",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Ole",
+    "Win32_System_Power",
+    "Win32_System_Shutdown",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+winresource = "0.1"

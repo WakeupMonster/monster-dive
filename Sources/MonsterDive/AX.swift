@@ -218,6 +218,12 @@ enum AX {
         return Array((page + chrome.prefix(page.isEmpty ? 60 : 10)).prefix(cap))
     }
 
+    /// A channel can hold only Shorts: asked for its videos, those are the videos.
+    static func matches(_ url: String, _ filter: String) -> Bool {
+        let u = url.lowercased(), f = filter.lowercased()
+        return f.isEmpty || u.contains(f) || (f.hasPrefix("/watch") && u.contains("youtube.com/shorts/"))
+    }
+
     /// Addresses of the links on the visible page, in reading order.
     static func links(containing filter: String) -> [(String, String)] {
         var out: [(String, String)] = []
@@ -225,7 +231,7 @@ enum AX {
         for it in items(limit: 400, budget: 1.2) where it.inPage && it.role == "AXLink" {
             guard let u = attr(it.element, "AXURL") else { continue }
             let url = (u as? URL)?.absoluteString ?? "\(u)"
-            if !filter.isEmpty && !url.lowercased().contains(filter.lowercased()) { continue }
+            if !matches(url, filter) { continue }
             if seen.insert(url).inserted { out.append((it.label, url)) }
         }
         return out

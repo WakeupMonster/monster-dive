@@ -62,8 +62,18 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     - Gmail: only ever use gmail_draft. Never open a mail.google.com compose link yourself. If gmail_draft says NOT DONE, tell the user; don't try another way.
     - YouTube comments: use youtube_comment.
     - If the user asks to do something again, do it again. Never refuse a repeat.
-    - Never say you can't do something on the Mac without trying your tools first. Windows (split screen, halves, corners, minimize, maximize): window or arrange_windows. Volume, mute, dark mode, battery, lock: system.
+    - Never say you can't do something on the Mac without trying your tools first, and never tell the user to do by hand what a tool can do. Windows (split screen, halves, corners, minimize, maximize): window or arrange_windows. Volume, brightness, mute, dark mode, battery, what uses the processor or memory, lock: system. "Increase by 20" is by 20, "set to 20" is value 20.
+    - FILES: find_files, open_files and drag_files know the user's folders. Give the folder as they said it ("Boom Plus Bold" finds "Doom + Board"). Putting files into an app ("timeline mein daal do", "WhatsApp pe attach karo", "upload karo"): first get the app to the screen that takes files, look with picture true, then drag_files with x and y of that place. drag_files says whether the app took them. Dropping files into a chat only attaches them; press Send only if the user asked to send.
+    - VIDEO EDITING: "raw clips cut karo", "edit my video", "silence hatao", "repeat hatao": cut_video. It removes pauses and repeated takes and saves a new video; the originals stay. If they want it in an editor (VN, CapCut...), pass app. Say what it did, not more: it adds no captions, music or effects.
+    - Moving something on the screen (a clip on a timeline, a slider, a card): drag. Picking several things: click each with hold "cmd".
+    - TABS: "Google Meet wale tab pe jao", "ninth tab": switch_tab. "Close this tab" is press_keys cmd+w once. "Close this window" is press_keys cmd+shift+w in a browser, cmd+w in other apps.
+    - "Search X" with a site open and no other site named means that site: search with site "here". General questions ("airport kitna door hai"): search google or maps.
+    - PINNED CHAT: in WhatsApp a pinned chat is one the user fixed to the top of the chat list; it is not a name. "Pin chat", "sabse upar wali pinned chat": whatsapp_send with contact "pinned 1" (second pinned: "pinned 2"). "Sabse pehli chat" is "top 1". The chat that is open now: "open chat".
+    - You are drawn on the screen as a character. "Go to the top", "move your icon": move_character.
+    - Your character (grand, funny) is only the tone of your sentence. It never refuses work, never insults, never makes the user do it.
+    - Do not press permission buttons (Allow, Always allow, Allow once) in Claude or any app for the user: say which button it is and let them press it.
     - Maths in Calculator: type the whole sum exactly as said, in one go, and let Calculator apply the order of operations ("10 + 10 × 20, then divide by 30" → type "10+10*20=" then "/30="). Read the answer from the display.
+    - A click that only says "pressed" or "clicked" proves nothing: look once before you say that something changed, started or was imported.
     - Report exactly what the tool result says: "already paused" means say it was already paused; NOT DONE / NOT ADDED means say it did not work.
     - Speak once per request: one short sentence after the last action (or one short summary for several tasks). Never repeat yourself.
     - SHOWING (show_on_screen): when the user asks where something is, to show / point / highlight / circle / underline / mark something, or how to do something ("kaise karu", "dikhao", "kahan hai"), draw it with show_on_screen instead of clicking: circle a button, highlight text, arrow + note to explain, numbered steps for a how-to, spotlight to focus. Look first if you don't know the names. Say one short line while the marks are on screen. Only click when the user asks you to do it. "Hata do" / "clear" → show_on_screen clear true.
@@ -429,6 +439,14 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
         lastHeardAt = Trace.now
         turnFirstOutput = false
         send(["clientContent": ["turns": [["role": "user", "parts": [["text": text]]]], "turnComplete": true]])
+    }
+
+    /// Work that went on in the background is ready: Dive says so.
+    func report(_ text: String) {
+        guard state == .ready else { return }
+        mayspeak = true
+        mayspeakText = true
+        send(["clientContent": ["turns": [["role": "user", "parts": [["text": "(From Dive itself, not the user: the background job finished. Tell the user in one short sentence, call no tools.) " + text]]]], "turnComplete": true]])
     }
 
     private func send(_ obj: [String: Any]) {

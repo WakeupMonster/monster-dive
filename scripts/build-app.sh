@@ -34,6 +34,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSUIElement</key><true/>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>NSAppleEventsUsageDescription</key><string>Monster Dive finds the browser tab you already have open (your Gmail, your YouTube) and switches to it instead of opening a new one.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>Monster Dive finds the files you name in Downloads, to open them, drag them into apps or cut your videos.</string>
+  <key>NSDesktopFolderUsageDescription</key><string>Monster Dive finds the files you name in Desktop, to open them, drag them into apps or cut your videos.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>Monster Dive finds the files you name in Documents, to open them, drag them into apps or cut your videos.</string>
   <key>NSMicrophoneUsageDescription</key><string>Monster Dive listens while you talk to it, so it can do what you ask.</string>
 </dict></plist>
 PLIST

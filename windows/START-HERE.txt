@@ -1,0 +1,28 @@
+MONSTER DIVE FOR WINDOWS (test version 0.2.0)
+
+1. Unzip, then double-click MonsterDive.exe.
+   Windows may say "Windows protected your PC", because this test version is not signed yet.
+   Only if you got this zip from the Monster Dive team: More info > Run anyway.
+2. Paste your Gemini API key (free: aistudio.google.com/apikey). It is kept in Windows Credential Manager.
+3. Doctor Doom sits at the bottom right. Drag him anywhere. Right-click him for the menu.
+
+TALK
+  Tap  Alt+Space        he keeps listening; tap again to stop
+  Hold Alt+Space        he listens while you hold
+  (If Alt+Space is taken by another app, his caption shows the key he uses.)
+  While he is speaking he does not listen. Tap the key to cut him off.
+
+BEFORE HE SENDS, POSTS, PAYS OR DELETES, a Yes / No window opens. No answer in 60 seconds means No.
+
+PLEASE TEST (say it in Hindi, English or Hinglish)
+  1. "YouTube pe lofi music search karo"           2. "Pehla video chalao", "pause karo", "30 second aage"
+  3. "Notepad kholo aur likho hello team"          4. "Volume 20 badhao", "volume 40 kar do"
+  5. "Chrome left half, Notepad right half"        6. "Gmail wale tab pe jao"
+  7. "Downloads folder kholo"                      8. "Downloads ki sabse nayi file Notepad mein drag karo"
+  9. "WhatsApp kholo, sabse upar wali pinned chat kholo"   (then ask for a message and press NO in the window)
+ 10. "Neeche scroll karo", "ye page padh ke batao"
+
+WHEN SOMETHING FAILS: right-click Doom > Open the log folder > logs, and send trace.jsonl to Rajat.
+It holds what you said and what he did, so look inside before you share it. The API key is never in it.
+
+NOT IN THIS VERSION: one-step WhatsApp messages, one-step carts, video cutting, drawing on the screen.

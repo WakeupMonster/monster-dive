@@ -170,7 +170,7 @@ enum Input {
         if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
     }
 
-    static func click(_ p: CGPoint, double: Bool = false, right: Bool = false) {
+    static func click(_ p: CGPoint, double: Bool = false, right: Bool = false, with flags: CGEventFlags = []) {
         letThrough(p)
         defer { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { restoreThrough() } }
         // Put the person's pointer back afterwards: Dive's own (drawn)
@@ -194,10 +194,37 @@ enum Input {
             for t in [downT, upT] {
                 let e = CGEvent(mouseEventSource: src, mouseType: t, mouseCursorPosition: p, mouseButton: button)
                 e?.setIntegerValueField(.mouseEventClickState, value: Int64(n))
+                if !flags.isEmpty { e?.flags = flags }
                 e?.post(tap: .cghidEventTap)
                 usleep(12_000)
             }
         }
+    }
+
+    /// Presses at one point, carries the pointer to another and lets go, at a
+    /// hand's speed: apps ignore a drag that jumps.
+    static func dragPath(from a: CGPoint, to b: CGPoint, hold: Double = 0.15, settle: Double = 0.2) async {
+        let home = CGEvent(source: nil)?.location
+        let src = CGEventSource(stateID: .hidSystemState)
+        func post(_ t: CGEventType, _ p: CGPoint) {
+            CGEvent(mouseEventSource: src, mouseType: t, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
+        }
+        func rest(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
+        post(.mouseMoved, a); await rest(0.04)
+        post(.leftMouseDown, a); await rest(hold)
+        // The first small moves tell the app that this is a drag.
+        for d in [3.0, 7, 12] { post(.leftMouseDragged, CGPoint(x: a.x + (b.x >= a.x ? d : -d), y: a.y)); await rest(0.02) }
+        await rest(0.08)
+        let n = max(14, min(45, Int(hypot(b.x - a.x, b.y - a.y) / 22)))
+        for i in 1...n {
+            let t = Double(i) / Double(n), e = t * t * (3 - 2 * t)
+            post(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e)); await rest(0.012)
+        }
+        // Wait over the target, with tiny moves, until it is ready to take it.
+        for i in 0..<max(1, Int(settle / 0.05)) { post(.leftMouseDragged, CGPoint(x: b.x + (i % 2 == 0 ? 1 : 0), y: b.y)); await rest(0.05) }
+        post(.leftMouseDragged, b); post(.leftMouseUp, b)
+        await rest(0.05)
+        if let h = home { CGWarpMouseCursorPosition(h); CGAssociateMouseAndMouseCursorPosition(1) }
     }
 
     /// Scrolls the window under the pointer (or at `at`). Positive lines go down.

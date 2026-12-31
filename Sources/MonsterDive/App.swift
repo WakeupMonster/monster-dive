@@ -8,6 +8,21 @@ import SwiftUI
 struct Main {
     static func main() {
         let app = NSApplication.shared
+        // Dev: runs one tool without the app, the screen or the voice:
+        // MonsterDive --tool find_files '{"folder":"Downloads"}'
+        let arg = CommandLine.arguments
+        if arg.count >= 3, arg[1] == "--tool" {
+            Cut.quiet = true
+            let a = (try? JSONSerialization.jsonObject(with: Data((arg.count > 3 ? arg[3] : "{}").utf8)) as? [String: Any]) ?? [:]
+            Task.detached {
+                print(await Tools.run(arg[2], a).text)
+                while Cut.busy { try? await Task.sleep(nanoseconds: 300_000_000) }
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                exit(0)
+            }
+            app.setActivationPolicy(.prohibited)
+            app.run()
+        }
         let delegate = AppDelegate()
         app.delegate = delegate
         app.setActivationPolicy(.accessory)
@@ -153,6 +168,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             homeCursor()
             Trace.log("pill_moved", ["x": Int(o.x), "y": Int(o.y)])
         }
+    }
+
+    /// "Upar chale jao": the character moves to a corner or edge of its screen.
+    func moveCharacter(_ to: String) -> String {
+        let f = (panel.screen ?? NSScreen.screens.first)?.visibleFrame ?? .zero
+        let t = AX.norm(to)
+        // The character is the 80 points at x 270 of the 600 wide panel.
+        var c = NSPoint(x: panel.frame.minX + 310, y: panel.frame.minY)
+        if t.contains("top") || t.contains("up") { c.y = f.maxY - panel.frame.height - 4 }
+        if t.contains("bottom") || t.contains("down") { c.y = f.minY + 8 }
+        if t.contains("left") { c.x = f.minX + 60 } else if t.contains("right") { c.x = f.maxX - 60 }
+        else if ["top", "bottom", "up", "down", "center", "middle"].contains(t) { c.x = f.midX }
+        if t == "center" || t == "middle" { c.y = f.midY }
+        let o = NSPoint(x: c.x - 310, y: c.y)
+        panel.setFrameOrigin(o)
+        UserDefaults.standard.set([o.x, o.y], forKey: Self.originKey)
+        homeCursor()
+        return "✓ Dive's character is now at the \(to) of the screen and stays there"
     }
 
     @objc func resetPosition() {

@@ -280,10 +280,11 @@ enum SystemTools {
     }
     static func osa(_ script: String) -> String { run("/usr/bin/osascript", ["-e", script]) }
 
-    static func act(_ action: String, value: Int?) -> String {
+    static func act(_ action: String, value: Int?, by: Int? = nil) -> String {
         switch action {
         case "volume":
-            let v = max(0, min(100, value ?? 50))
+            var v = max(0, min(100, value ?? 50))
+            if let by { v = max(0, min(100, (Int(osa("output volume of (get volume settings)")) ?? 50) + by)) }
             _ = osa("set volume output volume \(v) without output muted")
             return "✓ volume is now \(osa("output volume of (get volume settings)"))%"
         case "mute":
@@ -300,11 +301,46 @@ enum SystemTools {
             return "✓ dark mode is now \(now == "true" ? "on" : "off")"
         case "battery":
             return run("/usr/bin/pmset", ["-g", "batt"]).replacingOccurrences(of: "\n", with: " ")
+        case "brightness":
+            guard let now = Brightness.get() else { return "✗ NOT DONE: this screen's brightness can't be changed by apps (an external monitor has its own buttons)." }
+            let want = by.map { now + $0 } ?? value ?? now
+            Brightness.set(max(0, min(100, want)))
+            return "✓ brightness is now \(Brightness.get() ?? want)% (it was \(now)%)"
+        case "usage":
+            let cpu = run("/bin/ps", ["-Aceo", "pcpu,rss,comm", "-r"]).split(separator: "\n").dropFirst().prefix(8)
+            let mem = run("/bin/ps", ["-Aceo", "rss,pid,comm", "-m"]).split(separator: "\n").dropFirst().prefix(8).map { l -> String in
+                let p = l.split(separator: " ", maxSplits: 2).map(String.init)
+                return p.count == 3 ? "\(p[2]) \((Int(p[0]) ?? 0) / 1024) MB (process \(p[1]))" : String(l)
+            }
+            let free = run("/usr/bin/memory_pressure", ["-Q"]).split(separator: "\n").last.map(String.init) ?? ""
+            return "Processor (100% is one core of \(ProcessInfo.processInfo.activeProcessorCount)): \(cpu.map { l in let p = l.split(separator: " ", maxSplits: 2).map(String.init); return p.count == 3 ? "\(p[2]) \(p[0])%" : String(l) }.joined(separator: ", ")). Memory: \(mem.joined(separator: ", ")). \(free)"
         case "lock_screen":
             _ = run("/usr/bin/pmset", ["displaysleepnow"])
             return "✓ screen locked (display asleep)"
         default:
             return "error: unknown system action \(action)"
         }
+    }
+}
+
+/// The built-in display's brightness, 0 to 100, through the same system
+/// library the brightness keys use.
+enum Brightness {
+    private static let lib = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_NOW)
+    private static func screen() -> CGDirectDisplayID {
+        var ids = [CGDirectDisplayID](repeating: 0, count: 8), n: UInt32 = 0
+        CGGetActiveDisplayList(8, &ids, &n)
+        return ids.prefix(Int(n)).first { CGDisplayIsBuiltin($0) != 0 } ?? CGMainDisplayID()
+    }
+    static func get() -> Int? {
+        typealias F = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
+        guard let lib, let p = dlsym(lib, "DisplayServicesGetBrightness") else { return nil }
+        var v: Float = 0
+        return unsafeBitCast(p, to: F.self)(screen(), &v) == 0 ? Int((v * 100).rounded()) : nil
+    }
+    static func set(_ percent: Int) {
+        typealias F = @convention(c) (CGDirectDisplayID, Float) -> Int32
+        guard let lib, let p = dlsym(lib, "DisplayServicesSetBrightness") else { return }
+        _ = unsafeBitCast(p, to: F.self)(screen(), Float(percent) / 100)
     }
 }

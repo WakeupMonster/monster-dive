@@ -170,6 +170,9 @@ final class Controller: ObservableObject {
         let l = Live(key: key, model: model, voice: voice,
                      persona: Live.persona(callMe: callMe, language: replyLanguage) + "\n" + skin.persona(name: callMe.isEmpty ? "Sir" : callMe))
         live = l
+        Cut.onReady = { [weak self] text in
+            Task { @MainActor in self?.live?.report(text) }
+        }
         l.wakeWords = Self.wakeWords
         l.gateOn = mode == .handsFree && Self.wakeOn
         if mode == .handsFree { l.engage() }
@@ -331,6 +334,13 @@ final class Controller: ObservableObject {
         case "whatsapp_send": return "WhatsApp to \(s("contact"))"
         case "whatsapp_delete": return "Deleting the message"
         case "seek_video": return "Moving the video"
+        case "find_files": return "Finding the files"
+        case "drag_files": return "Dragging the files"
+        case "open_files": return "Opening the files"
+        case "drag": return "Dragging"
+        case "cut_video": return "Cutting the video"
+        case "switch_tab": return "Switching the tab"
+        case "move_character": return "Moving"
         case "gmail_draft": return "Writing a Gmail draft"
         case "read_page": return "Reading the page"
         case "window": return "Arranging the window"

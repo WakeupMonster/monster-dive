@@ -1,30 +1,10 @@
-# Monster Dive for Windows (coming soon)
+# Monster Dive for Windows
 
-The Windows version is started but **not ready to use yet**. We finish it when enough people ask:
-👍 the [Windows version issue](https://github.com/WakeupMonster/monster-dive/issues/1) to vote.
+Talk to your PC in Hindi, English or Hinglish. Same voice and same Doctor Doom as the Mac app.
+**Test version**: it has been built and its voice part is tested, but it still needs testing on real PCs.
 
-## Plan: the same Dive, Windows parts
+- `core/`: the Gemini Live session, "was that said to me?", what needs a Yes, site searches. No Windows calls: `cargo test -p dive-core` runs anywhere.
+- `app/`: sound, Doom, the talk key, the Yes / No window and the tools.
+- `vendor/`: reading the screen, clicking, typing and dragging from [BUA Dive](https://github.com/AliSharjeell/BUADive) (MIT, © 2026 Ali Sharjeel). See [vendor/README.md](vendor/README.md).
 
-| What it does | Mac (done) | Windows (planned) |
-| --- | --- | --- |
-| Talk key | Carbon `RegisterEventHotKey` (⌥ Space) | `RegisterHotKey` (Alt + Space) |
-| Microphone and voice | AVAudioEngine, 16 kHz in / 24 kHz out | NAudio (WASAPI), same formats |
-| Brain | Gemini Live WebSocket | the same Gemini Live WebSocket |
-| Read the screen as a list | Accessibility (AX) tree | UI Automation (`System.Windows.Automation`) |
-| Click and type | CGEvent | `SendInput` |
-| Screenshot | ScreenCaptureKit | `Windows.Graphics.Capture` |
-| Move windows, corners, halves | AX position and size | `SetWindowPos`, `ShowWindow` |
-| Key storage | macOS Keychain | Windows Credential Manager |
-| Character on screen | borderless panel | transparent click-through WPF window |
-| Dashboard | SwiftUI | WPF |
-
-The power moves (cart, Gmail draft, YouTube comment, links) work in the browser page, so their steps carry over; only the "read the page" and "click" layer changes.
-
-## Build (when it is ready)
-
-```powershell
-cd windows\MonsterDive.Windows
-dotnet build -c Release
-```
-
-Today this builds a tray app with the Alt + Space key and an empty dashboard: nothing talks yet.
+Build on Windows: `cargo build --release -p monster-dive`. On a Mac: `./build.sh`. How to use and test it: [START-HERE.txt](START-HERE.txt).

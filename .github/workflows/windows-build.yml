@@ -1,14 +1,52 @@
-name: Windows preview build
+name: Windows build
 on:
   push:
     paths: ["windows/**", ".github/workflows/windows-build.yml"]
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: windows
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - run: cargo test -p dive-core
+      - run: cargo build --release -p monster-dive
+      # Real tools on a real Windows desktop: no key, no voice, nothing sent.
+      - name: Try the tools
+        shell: pwsh
+        run: |
+          $exe = "target/release/MonsterDive.exe"
+          $out = "$env:APPDATA/Monster Dive/logs/tool.txt"
+          function Tool($name, $json) {
+            Remove-Item $out -ErrorAction SilentlyContinue
+            $p = Start-Process $exe -ArgumentList @("--tool", $name, ('"' + $json.Replace('"', '\"') + '"')) -PassThru
+            if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "$name hung" }
+            if (-not (Test-Path $out)) { Get-Content "$env:APPDATA/Monster Dive/logs/trace.jsonl" -Tail 5; throw "$name wrote no result" }
+            "== $name $json"; Get-Content $out -TotalCount 25
+          }
+          New-Item "$HOME/Downloads/Doom + Board" -ItemType Directory -Force | Out-Null
+          "hello" | Set-Content "$HOME/Downloads/Doom + Board/clip one.txt"
+          Tool find_files '{"folder":"Boom Plus Bold"}'
+          Tool open_app '{"name":"notepad"}'
+          Tool type_text '{"text":"hello team, नमस्ते"}'
+          Tool look '{}'
+          Tool window '{"action":"left_half"}'
+          Tool system '{"action":"usage"}'
+          Tool drag_files '{"folder":"Boom Plus Bold","newest":1,"app":"notepad"}'
+          # The app itself must stay up.
+          $app = Start-Process $exe -PassThru; Start-Sleep 8
+          if ($app.HasExited) { throw "the app closed by itself" }
+          Get-Content "$env:APPDATA/Monster Dive/logs/trace.jsonl" -Tail 5
+          Stop-Process $app
+      - uses: actions/upload-artifact@v4
         with:
-          dotnet-version: "8.0.x"
-      - run: dotnet build windows/MonsterDive.Windows -c Release
+          name: MonsterDive-Windows
+          path: |
+            windows/target/release/MonsterDive.exe
+            windows/START-HERE.txt
+            windows/vendor/LICENSE-BUADive

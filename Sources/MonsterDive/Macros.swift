@@ -441,7 +441,7 @@ enum Macros {
     static func copyLinks(url: String, contains: String, count: Int) async -> String {
         await go(url)
         _ = await settle(timeout: 6, min: count) { it in
-            it.role == "AXLink" && (contains.isEmpty || ((AX.attr(it.element, "AXURL") as? URL)?.absoluteString.contains(contains) ?? false))
+            it.role == "AXLink" && AX.matches((AX.attr(it.element, "AXURL") as? URL)?.absoluteString ?? "", contains)
         }
         let ls = await MainActorHop.run { AX.links(containing: contains) }
         let top = Array(ls.prefix(max(1, count))).map(\.1)

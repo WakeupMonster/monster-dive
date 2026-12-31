@@ -1,0 +1,8 @@
+[workspace]
+resolver = "3"
+members = ["app", "core", "vendor/buadive-core", "vendor/buadive-uia", "vendor/buadive-cursor"]
+
+[profile.release]
+opt-level = 2
+lto = "thin"
+strip = "symbols"

@@ -28,9 +28,63 @@ enum WhatsApp {
         return ""
     }
     /// Every word asked for, in order, at the start of the chat's name.
+    /// Spaces don't count: "Wake Up Monster" is "Wakeup Monster ✨".
     static func same(_ name: String, _ asked: String) -> Bool {
-        let a = tokens(asked), n = tokens(name)
-        return !a.isEmpty && n.count >= a.count && Array(n.prefix(a.count)) == a
+        let a = tokens(asked).joined(), n = tokens(name)
+        return !a.isEmpty && n.indices.contains { n[...$0].joined() == a }
+    }
+
+    /// "pinned 2", "pin chat", "top 1": a place in the list, not a name.
+    static func place(_ asked: String) -> (pinned: Bool, n: Int)? {
+        let t = tokens(asked)
+        let pin = t.contains { ["pin", "pinned", "pinn"].contains($0) }
+        let filler: Set<String> = ["pin", "pinned", "pinn", "chat", "chats", "top", "first", "pehli", "pehla", "sabse", "upar", "wali", "wala", "the", "my", "1", "2", "3",
+                                   "second", "dusri", "doosri", "third", "teesri", "last", "list"]
+        guard pin || t.contains("top") || (t.contains("chat") && t.contains { ["first", "pehli"].contains($0) }), t.allSatisfy(filler.contains) else { return nil }
+        let n = t.contains { ["2", "second", "dusri", "doosri"].contains($0) } ? 2 : t.contains { ["3", "third", "teesri"].contains($0) } ? 3 : 1
+        return (pin, n)
+    }
+
+    /// All names inside an element (icons included): the pin is an icon.
+    static func inside(_ e: AXUIElement, _ depth: Int = 9) -> [String] {
+        var out = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute].map { AX.string(e, $0) }.filter { !$0.isEmpty }
+        if depth > 0, let kids = AX.attr(e, kAXChildrenAttribute) as? [AXUIElement] { for k in kids.prefix(12) { out += inside(k, depth - 1) } }
+        return out
+    }
+
+    // rows: "2 unread messages Smoll 🌻 4:16 pm last message"
+    static func title(_ row: String) -> String {
+        var t = row.replacingOccurrences(of: #"^\d+ unread messages?\s*"#, with: "", options: .regularExpression)
+        if let r = t.range(of: #"\s(\d{1,2}:\d{2}\s?([ap]m)?|Yesterday|Today|(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day|\d{1,2}/\d{1,2}/\d{2,4})(\s|$)"#, options: [.regularExpression, .caseInsensitive]) { t = String(t[..<r.lowerBound]) }
+        return t
+    }
+
+    /// Opens the nth pinned chat (or the nth chat of the list).
+    static func openPlace(_ w: (pinned: Bool, n: Int), search: Item?) async -> (name: String, problem: String?) {
+        guard let box = search else { return ("", "WhatsApp Web did not show its chat list") }
+        // A search left in the box hides the list; pinned chats are at its top.
+        if await MainActorHop.run({ !AX.string(box.element, kAXValueAttribute).isEmpty && !AX.norm(AX.string(box.element, kAXValueAttribute)).hasPrefix("search") }) {
+            await MainActorHop.run { Input.click(box.center) }
+            usleep(120_000); _ = Input.press("cmd+a"); _ = Input.press("delete")
+        }
+        await MainActorHop.run { Input.scroll(lines: -120, at: CGPoint(x: box.center.x, y: box.frame.maxY + 220)) }
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        let left = composer(await read())?.frame.minX ?? .infinity
+        let rows: [(item: Item, title: String, pinned: Bool)] = await MainActorHop.run {
+            AX.items(limit: 900, budget: 2, cap: 900).filter { $0.inPage && $0.role == "AXRow" && $0.frame.minX < left && $0.frame.minY > box.frame.maxY && $0.frame.height > 40 }
+                .sorted { $0.frame.minY < $1.frame.minY }
+                .map { r in (r, title(r.label), inside(r.element).contains { AX.norm($0).hasPrefix("pinned") }) }
+        }
+        Trace.log("wa_rows", ["rows": rows.prefix(8).map { "\($0.pinned ? "PINNED " : "")\(tokens($0.title).count) words" }])
+        let list = w.pinned ? rows.filter(\.pinned) : rows
+        guard list.count >= w.n else {
+            return ("", w.pinned ? (rows.isEmpty ? "the chat list could not be read" : "WhatsApp shows \(list.count) pinned chats\(rows.first.map { "; the first chat in the list is \($0.title)" } ?? "")") : "the chat list could not be read")
+        }
+        let pick = list[w.n - 1]
+        await MainActorHop.run { AX.show(pick.item.center, pick.title); Input.click(pick.item.center) }
+        let ok: ([Item]) -> Bool = { i in let o = openName(i); return !o.isEmpty && (o == pick.title || same(pick.title, o) || same(o, pick.title)) }
+        let now = await wait(4, ok)
+        return ok(now) ? (openName(now), nil) : ("", "pressed \(pick.title) but its chat did not open")
     }
 
     static func wait(_ seconds: Double, _ ok: ([Item]) -> Bool) async -> [Item] {
@@ -46,7 +100,7 @@ enum WhatsApp {
 
     /// Opens the chat. Returns the name on it, or why it could not.
     static func openChat(_ names: [String]) async -> (name: String, problem: String?) {
-        let asked = names.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !tokens($0).isEmpty }
+        let asked = names.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !tokens($0).isEmpty && !["open chat", "this chat", "current chat", "ye chat"].contains(AX.norm($0)) }
         if !Macros.onSite("whatsapp") {
             _ = await Apps.openURL("https://web.whatsapp.com", browser: nil, sameSiteIsEnough: true)
         }
@@ -59,26 +113,29 @@ enum WhatsApp {
         let open = openName(items)
         if asked.isEmpty { return open.isEmpty ? ("", "no chat is open") : (open, nil) }
         if asked.contains(where: { same(open, $0) }) { return (open, nil) }
+        if let w = asked.compactMap(place).first { return await openPlace(w, search: search(items)) }
         guard let box = search(items) else { return ("", "WhatsApp Web did not show its search box (not signed in, or still loading)") }
-        for name in asked {
+        // WhatsApp finds words, so a name written with other spaces is
+        // looked up by its first word too.
+        var close: [String] = []
+        for (name, typed) in asked.flatMap({ n in [(n, n)] + (tokens(n).count > 1 ? [(n, tokens(n)[0])] : []) }) {
             await MainActorHop.run { AX.show(box.center, "search"); Input.click(box.center) }
             usleep(150_000)
             _ = Input.press("cmd+a"); usleep(40_000)
-            Input.type(name)
+            Input.type(typed)
             try? await Task.sleep(nanoseconds: 900_000_000)
-            // rows: "2 unread messages Smoll 🌻 4:16 pm last message"
-            func title(_ row: String) -> String {
-                var t = row.replacingOccurrences(of: #"^\d+ unread messages?\s*"#, with: "", options: .regularExpression)
-                if let r = t.range(of: #"\s(\d{1,2}:\d{2}\s?([ap]m)?|Yesterday|Today|(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day|\d{1,2}/\d{1,2}/\d{2,4})(\s|$)"#, options: [.regularExpression, .caseInsensitive]) { t = String(t[..<r.lowerBound]) }
-                return t
-            }
-            let found = await wait(3) { $0.contains { $0.role == "AXRow" && same(title($0.label), name) } }
+            let found = await wait(typed == name ? 2.5 : 1.5) { $0.contains { $0.role == "AXRow" && same(title($0.label), name) } }
             var rows: [(Item, String)] = []
             for r in found where r.role == "AXRow" && !r.label.contains("is also in this group") {
                 let t = title(r.label)
                 if same(t, name), !rows.contains(where: { tokens($0.1) == tokens(t) }) { rows.append((r, t)) }
             }
-            if rows.isEmpty { continue }
+            if rows.isEmpty {
+                close += found.filter { $0.role == "AXRow" }.map { title($0.label) }.filter { t in
+                    !close.contains(t) && Files.gap(tokens(t).joined(), tokens(name).joined()) <= 0.25
+                }
+                continue
+            }
             let exact = rows.filter { tokens($0.1) == tokens(name) }
             guard let pick = exact.count == 1 ? exact.first : rows.count == 1 ? rows.first : nil else {
                 return ("", "more than one chat matches \"\(name)\": \(rows.prefix(5).map(\.1).joined(separator: ", ")). Ask the user which one")
@@ -92,6 +149,10 @@ enum WhatsApp {
             }
             return ("", "pressed \(pick.1) but its chat did not open")
         }
+        // Leave no search behind.
+        await MainActorHop.run { Input.click(box.center) }
+        usleep(100_000); _ = Input.press("cmd+a"); _ = Input.press("delete")
+        if !close.isEmpty { return ("", "no WhatsApp chat is written exactly like \(asked.joined(separator: " or ")), the closest is \(close.prefix(3).joined(separator: ", ")). Ask the user if that is the one") }
         return ("", "no WhatsApp chat called \(asked.joined(separator: " or ")). Ask the user for the name saved in WhatsApp")
     }
 
@@ -104,11 +165,27 @@ enum WhatsApp {
         let clip = await MainActorHop.run { NSPasteboard.general.string(forType: .string) ?? "" }
         let text = raw.replacingOccurrences(of: "{clipboard}", with: clip).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !names.allSatisfy({ tokens($0).isEmpty }) else { return "✗ NOT DONE: whose chat? Ask the user." }
+        func still(_ i: [Item]) -> Bool { openName(i) == target }
+        var target = ""
         guard !text.isEmpty else { return "✗ NOT DONE: there is no text to send (the clipboard is empty). Nothing was sent." }
         let chat = await openChat(names)
         if let p = chat.problem { return "✗ NOT DONE: \(p). Nothing was sent." }
         guard let box = composer(await read()) else { return "✗ NOT DONE: no message box in the chat with \(chat.name). Nothing was sent." }
-        let draft = await MainActorHop.run { value(box) }
+        target = chat.name
+        // Takes back only what Dive typed itself.
+        func clean() async {
+            guard let c = composer(await read()) else { return }
+            let left = await MainActorHop.run { value(c) }
+            guard !left.isEmpty, AX.norm(text).contains(AX.norm(left)) else { return }
+            await MainActorHop.run { Input.click(c.center) }
+            usleep(100_000); _ = Input.press("cmd+a"); usleep(40_000); _ = Input.press("delete"); usleep(150_000)
+        }
+        var draft = await MainActorHop.run { value(box) }
+        // A piece of this very message, left from a try that was cut short.
+        if !draft.isEmpty, AX.norm(draft).count > 3, AX.norm(text).contains(AX.norm(draft)) {
+            await clean()
+            if let c = composer(await read()) { draft = await MainActorHop.run { value(c) } }
+        }
         if !draft.isEmpty { return "✗ NOT DONE: the chat with \(chat.name) already has unsent text in the box (\"\(draft.prefix(80))\"). Ask the user what to do with it. Nothing was sent." }
         await MainActorHop.run { AX.show(box.center, chat.name); Input.click(box.center) }
         usleep(180_000)
@@ -120,17 +197,22 @@ enum WhatsApp {
         // The right chat, and the whole text in it, before Return.
         let key = AX.norm(text)
         let ready = await wait(2) { i in composer(i).map { AX.norm(value($0)) == key } ?? false }
-        guard let full = composer(ready), names.contains(where: { same(openName(ready), $0) }) else {
+        guard let full = composer(ready), still(ready) else {
+            await clean()
             return "✗ NOT DONE: the chat changed while typing. Nothing was sent."
         }
         let typed = await MainActorHop.run { value(full) }
-        guard AX.norm(typed) == key else { return "✗ NOT DONE: the message box shows \"\(typed.prefix(80))\" instead of the message. Nothing was sent." }
-        if dry { return "dry run: typed in the chat with \(chat.name), not sent" }
+        guard AX.norm(typed) == key else { await clean(); return "✗ NOT DONE: the message box shows \"\(typed.prefix(80))\" instead of the message. Nothing was sent." }
+        if dry { await clean(); return "dry run: typed in the chat with \(chat.name), not sent, box cleared" }
+        let ticksBefore = mine(ready).count
         _ = Input.press("return")
-        let after = await wait(4) { i in composer(i).map { value($0).isEmpty } ?? false }
-        let emptied = composer(after).map { value($0).isEmpty } ?? false
-        let first = String(AX.norm(text.components(separatedBy: "\n")[0]).prefix(40))
-        let shows = after.contains { !$0.isField && $0.center.x > (composer(after)?.frame.minX ?? 0) && AX.norm($0.label).contains(first) }
+        // WhatsApp shows the words and a link as separate pieces.
+        let first = text.components(separatedBy: "\n")[0].components(separatedBy: "http").map { String(AX.norm($0).prefix(30)) }.first { $0.count > 1 } ?? ""
+        func shown(_ i: [Item]) -> Bool {
+            mine(i).count > ticksBefore || (!first.isEmpty && i.contains { !$0.isField && $0.center.x > (composer(i)?.frame.minX ?? 0) && AX.norm($0.label).contains(first) })
+        }
+        let after = await wait(6) { i in (composer(i).map { value($0).isEmpty } ?? false) && shown(i) }
+        let emptied = composer(after).map { value($0).isEmpty } ?? false, shows = shown(after)
         if emptied && shows { return "✓ SEEN ON SCREEN: the message to \(chat.name) is sent: \"\(text.prefix(120))\"" }
         return "✗ NOT CONFIRMED: pressed send in the chat with \(chat.name) but the message does not show yet. Do not send it again; look first."
     }

@@ -67,7 +67,7 @@ enum Apps {
     ]
 
     static let folders = ["/Applications", "/System/Applications", "/System/Applications/Utilities",
-                          NSHomeDirectory() + "/Applications", "/Applications/Utilities"]
+                          NSHomeDirectory() + "/Applications", "/Applications/Utilities", "/System/Library/CoreServices"]
 
     /// One name for the ways people say a site. Prime Video is not Amazon's
     /// shop: "Amazon Prime" for a film went to amazon.in every time.
@@ -104,7 +104,9 @@ enum Apps {
             guard let list = try? FileManager.default.contentsOfDirectory(atPath: dir) else { continue }
             for f in list where f.hasSuffix(".app") {
                 let n = AX.norm(String(f.dropLast(4)))
-                let s = n == key ? 100 : n.hasPrefix(key) ? 70 : n.contains(key) ? 40 : 0
+                // "VN Editor" is the app called VN: its whole name is the
+                // first word(s) of what was said.
+                let s = n.isEmpty || key.isEmpty ? 0 : n == key ? 100 : n.hasPrefix(key) ? 70 : key.hasPrefix(n + " ") ? 60 : n.contains(key) ? 40 : 0
                 if s > (best?.1 ?? 0) { best = (URL(fileURLWithPath: dir).appendingPathComponent(f), s) }
             }
         }
@@ -119,6 +121,11 @@ enum Apps {
     /// Opens an app, or the website if no such app is installed.
     static func open(_ name: String) async -> String {
         let n = name.trimmingCharacters(in: .whitespaces)
+        // WhatsApp already open in a browser tab is the one the user works in.
+        if AX.norm(n).hasPrefix("whatsapp"), let h = await MainActorHop.run({ BrowserTabs.find(host: "web.whatsapp.com") }) {
+            await MainActorHop.run { BrowserTabs.focus(h) }
+            return "switched to WhatsApp in \(h.browser), which was already open"
+        }
         if let url = findApp(n) {
             let cfg = NSWorkspace.OpenConfiguration()
             cfg.activates = true
