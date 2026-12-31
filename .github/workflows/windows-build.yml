@@ -22,22 +22,23 @@ jobs:
         run: |
           $exe = "target/release/MonsterDive.exe"
           $out = "$env:APPDATA/Monster Dive/logs/tool.txt"
-          function Tool($name, $json) {
+          function Tool($name, $json, $want) {
             Remove-Item $out -ErrorAction SilentlyContinue
             $p = Start-Process $exe -ArgumentList @("--tool", $name, ('"' + $json.Replace('"', '\"') + '"')) -PassThru
             if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "$name hung" }
             if (-not (Test-Path $out)) { Get-Content "$env:APPDATA/Monster Dive/logs/trace.jsonl" -Tail 5; throw "$name wrote no result" }
-            "== $name $json"; Get-Content $out -TotalCount 25
+            "== $name $json"; $text = Get-Content $out -Raw -Encoding utf8; $text
+            if ($want -and $text -notmatch $want) { throw "$name did not say: $want" }
           }
           New-Item "$HOME/Downloads/Doom + Board" -ItemType Directory -Force | Out-Null
           "hello" | Set-Content "$HOME/Downloads/Doom + Board/clip one.txt"
-          Tool find_files '{"folder":"Boom Plus Bold"}'
-          Tool open_app '{"name":"notepad"}'
-          Tool type_text '{"text":"hello team, नमस्ते"}'
-          Tool look '{}'
-          Tool window '{"action":"left_half"}'
-          Tool system '{"action":"usage"}'
-          Tool drag_files '{"folder":"Boom Plus Bold","newest":1,"app":"notepad"}'
+          Tool find_files '{"folder":"Boom Plus Bold"}' 'clip one'
+          Tool open_app '{"name":"notepad"}' 'SEEN ON SCREEN.*Notepad'
+          Tool type_text '{"text":"hello team, नमस्ते"}' 'SEEN ON SCREEN'
+          Tool look '{}' '(?i)front window: notepad'
+          Tool window '{"action":"left_half"}' 'left half'
+          Tool system '{"action":"usage"}' 'memory'
+          Tool drag_files '{"folder":"Boom Plus Bold","newest":1,"app":"notepad"}' '(?s)Notepad.*took 1 file'
           # The app itself must stay up.
           $app = Start-Process $exe -PassThru; Start-Sleep 8
           if ($app.HasExited) { throw "the app closed by itself" }

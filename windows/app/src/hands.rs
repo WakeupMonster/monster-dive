@@ -440,12 +440,26 @@ impl PcHands {
         format!("asked Windows to open it, NOT CONFIRMED yet: {}", self.now_in_front().await)
     }
 
+    /// Puts a window in front and checks that it really is there: typing must never land in another one.
+    async fn bring(&self, hwnd: isize) -> Result<()> {
+        for _ in 0..3 {
+            let _ = cursor::focus_window_by_hwnd(hwnd);
+            for _ in 0..6 {
+                pause(100).await;
+                if front() == hwnd {
+                    return Ok(());
+                }
+            }
+        }
+        bail!("NOT DONE: Windows did not put that window in front ({}). Nothing was typed or dropped.", self.now_in_front().await)
+    }
+
     async fn open_app(&self, name: &str) -> Result<String> {
         ensure!(!name.is_empty(), "which app?");
         ensure!(!name.contains(['\\', '/', ':', '%']), "give the app's name, not a path");
         if let Some(w) = self.window_of(name).await {
-            cursor::focus_window_by_hwnd(w.hwnd)?;
-            pause(300).await;
+            self.bring(w.hwnd).await?;
+            pause(200).await;
             return Ok(format!("✓ it was open already; {}", self.now_in_front().await));
         }
         let before = front();
@@ -460,7 +474,17 @@ impl PcHands {
             if known { apps.launch_app(&q, None).map(Some) } else { Ok(None) }
         }).await;
         if let Ok(Some(_)) = started {
-            return Ok(self.wait_front(before).await);
+            *self.0.opened.lock() = Some(Instant::now());
+            // Only a window of that app counts, not just any new window in front.
+            for _ in 0..30 {
+                pause(200).await;
+                if let Some(w) = self.window_of(name).await {
+                    self.bring(w.hwnd).await?;
+                    return Ok(format!("✓ SEEN ON SCREEN: {}", self.now_in_front().await));
+                }
+            }
+            let changed = if front() != before { "another window came to the front" } else { "nothing new came to the front" };
+            return Ok(format!("asked Windows to open {name}, NOT CONFIRMED: {changed}; {}. Look before you type.", self.now_in_front().await));
         }
         let site = if name.eq_ignore_ascii_case("whatsapp") { "whatsapp web" } else { name };
         if sites::home(site).is_some() {
@@ -548,8 +572,7 @@ impl PcHands {
             let tabs = self.0.engine.list_browser_tabs(w.hwnd).await?;
             let i = if n < 0 { tabs.len() as i64 + n } else { n - 1 };
             let tab = usize::try_from(i).ok().and_then(|i| tabs.get(i)).ok_or_else(|| anyhow!("that window has only {} tabs", tabs.len()))?;
-            cursor::focus_window_by_hwnd(w.hwnd)?;
-            pause(150).await;
+            self.bring(w.hwnd).await?;
             if (1..=8).contains(&n) || n == -1 {
                 let key = if n == -1 { "ctrl+9".to_string() } else { format!("ctrl+{n}") };
                 block(move || cursor::send_hotkey(&key)).await?;
@@ -562,8 +585,8 @@ impl PcHands {
         ensure!(!name.is_empty(), "which tab?");
         for w in &browsers {
             if let Some(tab) = self.0.engine.activate_browser_tab(w.hwnd, vec![name.to_string()]).await? {
-                cursor::focus_window_by_hwnd(w.hwnd)?;
-                pause(350).await;
+                self.bring(w.hwnd).await?;
+                pause(250).await;
                 return Ok(format!("✓ switched to the tab \"{}\"", short(&tab.title, 70)));
             }
         }
@@ -649,8 +672,7 @@ impl PcHands {
         ensure!(files.len() <= 40, "that is {} files; drag at most 40 at once", files.len());
         if !app.is_empty() {
             let w = self.window_of(&app).await.ok_or_else(|| anyhow!("{app} has no open window; open it first"))?;
-            cursor::focus_window_by_hwnd(w.hwnd)?;
-            pause(300).await;
+            self.bring(w.hwnd).await?;
         }
         let w = self.0.engine.foreground_window_info().await?;
         let (px, py) = match (x, y) { (Some(x), Some(y)) => self.point(x, y), _ => w.rect.center() };

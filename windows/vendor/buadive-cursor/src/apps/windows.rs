@@ -2,6 +2,7 @@
 use super::{is_self_app_name, AppCatalog, InstalledApp};
 use anyhow::{anyhow, Context, Result};
 use std::collections::HashMap;
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use windows::core::PCWSTR;
@@ -51,7 +52,9 @@ pub(super) fn index_store_apps(catalog: &AppCatalog) {
 }
 
 fn index_start_apps_uwp(catalog: &AppCatalog) {
+    // Monster Dive: no console window, it would steal the front from the user's app.
     let output = Command::new("powershell")
+        .creation_flags(0x0800_0000)
         .args([
             "-NoProfile",
             "-NonInteractive",
